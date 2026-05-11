@@ -1,0 +1,1430 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
+using Ink.Runtime;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+public class ScriptReader : MonoBehaviour
+{
+    [SerializeField] private TextAsset _InkJsonFile;
+    private Story _StoryScript;
+
+    public TMP_Text dialogueBox;
+    public TMP_Text nameTag;
+    public Image character;
+    public Image background;
+
+    [Header("Dialogue UI Split")]
+    [SerializeField] private GameObject dialogueTextBoxRoot;
+    [SerializeField] private GameObject nameBoxRoot;
+    [SerializeField] private bool hideNameBoxForNarration = true;
+    [SerializeField] private bool stickNameBoxToDialogueTextBox = true;
+    [SerializeField] private float nameBoxTopOffset = 8f;
+    [SerializeField] private bool keepNameBoxXPosition = true;
+
+    public Button choiceButton1;
+    public Button choiceButton2;
+    public Button choiceButton3;
+    public TMP_Text choiceText1;
+    public TMP_Text choiceText2;
+    public TMP_Text choiceText3;
+    public GameObject choicePanel;
+
+    [Header("Optional UI")]
+    public TMP_Text statsText;
+
+    [Header("Dialogue Window Auto Size")]
+    [SerializeField] private bool autoResizeDialogueWindow = true;
+    [SerializeField] private RectTransform dialogueWindowRect;
+    [SerializeField] private float dialogueWindowMinHeight = 180f;
+    [SerializeField] private float dialogueWindowMaxHeight = 520f;
+    [SerializeField] private float dialogueWindowVerticalPadding = 80f;
+    [SerializeField] private bool smoothDialogueWindowResize = true;
+    [SerializeField] private float dialogueWindowResizeDuration = 0.18f;
+    [SerializeField] private bool bindChoicePanelToDialogueBottom = true;
+    [SerializeField] private RectTransform choicePanelRect;
+    [SerializeField] private float choicePanelBottomSpacing = 16f;
+
+    [Header("Phone Button")]
+    [SerializeField] private Button openPhoneButton;
+    [SerializeField] private string phoneSceneName = "PhoneInterface";
+    [SerializeField] private bool hidePhoneButtonOnStart = true;
+    [SerializeField] private string defaultPhoneReturnLabel = "after_phonegame";
+
+    [Header("Pause Menu")]
+    [SerializeField] private GameObject pauseMenuRoot;
+    [SerializeField] private Button pauseOpenButton;
+    [SerializeField] private bool hidePhoneButtonWhilePaused = true;
+    [SerializeField] private bool setTimeScaleOnPause = true;
+
+    [Header("Save/Load Slots Menu")]
+    [SerializeField] private GameObject saveLoadMenuRoot;
+    [SerializeField] private TMP_Text saveLoadMenuTitleText;
+    [SerializeField] private TMP_Text saveLoadMenuHintText;
+    [SerializeField] private Button[] saveLoadSlotButtons = new Button[5];
+    [SerializeField] private TMP_Text[] saveLoadSlotTexts = new TMP_Text[5];
+
+    [Header("Story Stats")]
+    [SerializeField] private int startingEmpathy = 0;
+    [SerializeField] private int startingRationality = 0;
+    [SerializeField] private int startingAggression = 0;
+    [SerializeField] private int startingStarFavor = 0;
+    [SerializeField] private int minStatValue = -10;
+    [SerializeField] private int maxStatValue = 10;
+
+    private Coroutine _currentTypingCoroutine;
+    private bool _isShowingChoices;
+    private bool _isTyping;
+    private string _currentTypingText = string.Empty;
+    private Coroutine _dialogueResizeCoroutine;
+    private bool _isPaused;
+    private bool _dialogueTextBoxWasActive;
+    private bool _nameBoxWasActive;
+    private bool _choicePanelWasActive;
+    private bool _phoneButtonWasActive;
+    private SaveLoadMenuMode _saveLoadMenuMode = SaveLoadMenuMode.None;
+
+    private int _empathy;
+    private int _rationality;
+    private int _aggression;
+    private int _starFavor;
+    private string _currentCharacterName = "None";
+    private string _currentBackgroundName = string.Empty;
+    private string _phoneReturnLabel = "after_phonegame";
+
+    private enum StoryStat
+    {
+        Empathy,
+        Rationality,
+        Aggression,
+        StarFavor
+    }
+
+    private enum SaveLoadMenuMode
+    {
+        None,
+        Save,
+        Load
+    }
+
+    private void Start()
+    {
+        _phoneReturnLabel = defaultPhoneReturnLabel;
+        SetupPhoneButton();
+        SetupPauseMenu();
+        SetupSaveLoadMenu();
+        InitializeDialogueRoots();
+
+        LoadStats();
+        HideAllChoices();
+        LoadStory();
+        UpdateStatsUI();
+    }
+
+    private void Update()
+    {
+        if (_isPaused)
+        {
+            return;
+        }
+
+        bool continueInput = Input.GetKeyDown(KeyCode.Space);
+        if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
+        {
+            continueInput = true;
+        }
+
+        if (continueInput)
+        {
+            if (_isTyping)
+            {
+                SkipTyping();
+            }
+            else if (!_isShowingChoices)
+            {
+                DisplayNextLine();
+            }
+        }
+
+        if (_isShowingChoices)
+        {
+            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1))
+            {
+                MakeChoice(0);
+            }
+            else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2))
+            {
+                MakeChoice(1);
+            }
+            else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3))
+            {
+                MakeChoice(2);
+            }
+        }
+    }
+
+    private bool IsPointerOverUI()
+    {
+        if (EventSystem.current == null)
+        {
+            return false;
+        }
+
+        if (Input.touchCount > 0)
+        {
+            return EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId);
+        }
+
+        return EventSystem.current.IsPointerOverGameObject();
+    }
+
+    private void LoadStory()
+    {
+        _StoryScript = new Story(_InkJsonFile.text);
+        _StoryScript.BindExternalFunction<string>("Character", ChangeCharacter);
+        _StoryScript.BindExternalFunction<string>("Sound", PlaySound);
+        _StoryScript.BindExternalFunction<string>("StartMiniGame", StartMiniGameFromDialogue);
+        _StoryScript.BindExternalFunction<string>("Background", ChangeBackground);
+        _StoryScript.BindExternalFunction<string>("PhoneButton", HandlePhoneButtonCommandFromInk);
+        _StoryScript.BindExternalFunction<string>("PhoneReturnLabel", SetPhoneReturnLabelFromInk);
+        _StoryScript.BindExternalFunction<string, int>("AddStat", AddStatFromInk);
+        _StoryScript.BindExternalFunction<string, int>("SetStat", SetStatFromInk);
+        _StoryScript.BindExternalFunction<string>("GetStat", GetStatFromInk);
+
+        if (TryLoadFromSave())
+        {
+            RestorePhoneButtonState();
+            RestoreVisualStateFromSave();
+            if (_StoryScript.currentChoices.Count > 0)
+            {
+                ShowChoices();
+            }
+            else if (!RestoreDialogueTextFromSave())
+            {
+                DisplayNextLine();
+            }
+            return;
+        }
+
+        string continueLabel = PlayerPrefs.GetString(GameSaveSystem.ContinueLabelKey, string.Empty);
+        if (!string.IsNullOrEmpty(continueLabel))
+        {
+            // Returning from phone flow may use ContinueLabel without loading full story state.
+            // Restore last saved visuals first so background/character don't disappear.
+            RestoreVisualStateFromSave();
+            _StoryScript.ChoosePathString(continueLabel);
+            PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
+        }
+
+        if (hidePhoneButtonOnStart)
+        {
+            SetPhoneButtonVisible(false);
+        }
+
+        DisplayNextLine();
+    }
+
+    private void HideAllChoices()
+    {
+        choiceButton1.gameObject.SetActive(false);
+        choiceButton2.gameObject.SetActive(false);
+        choiceButton3.gameObject.SetActive(false);
+        choicePanel.SetActive(false);
+        _isShowingChoices = false;
+        RefreshDialogueWindowSize();
+        UpdateChoicePanelPosition();
+    }
+
+    public void ChangeCharacter(string charName)
+    {
+        _currentCharacterName = string.IsNullOrEmpty(charName) ? "None" : charName;
+        SaveVisualState();
+
+        if (charName == "None" || charName == "NoneHero" || charName == "Hidden")
+        {
+            character.gameObject.SetActive(false);
+            nameTag.text = string.Empty;
+            UpdateNameBoxVisibility(false);
+            return;
+        }
+
+        character.gameObject.SetActive(true);
+        character.sprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
+        nameTag.text = charName switch
+        {
+            "Dad" => "Продавец",
+            "Alice" => "Алиса",
+            "Mark" => "Марк",
+            _ => charName
+        };
+        UpdateNameBoxVisibility(true);
+    }
+
+    public void ChangeBackground(string backgroundName)
+    {
+        _currentBackgroundName = backgroundName ?? string.Empty;
+        SaveVisualState();
+        background.sprite = Resources.Load<Sprite>("Background/" + backgroundName);
+    }
+
+    public void DisplayNextLine()
+    {
+        if (_isTyping)
+        {
+            SkipTyping();
+            return;
+        }
+
+        if (_isShowingChoices)
+        {
+            return;
+        }
+
+        while (_StoryScript.canContinue)
+        {
+            string text = _StoryScript.Continue();
+            text = text?.Trim();
+            ProcessCurrentTags();
+
+            if (!string.IsNullOrEmpty(text))
+            {
+                StartTyping(text);
+                return;
+            }
+
+            if (_StoryScript.currentChoices.Count > 0)
+            {
+                ShowChoices();
+                return;
+            }
+        }
+
+        if (_StoryScript.currentChoices.Count > 0)
+        {
+            ShowChoices();
+            return;
+        }
+
+        EnsureNormalTimeScale();
+        SceneManager.LoadScene(0);
+    }
+
+    private void ProcessCurrentTags()
+    {
+        List<string> tags = _StoryScript.currentTags;
+        if (tags == null || tags.Count == 0)
+        {
+            return;
+        }
+
+        foreach (string tag in tags)
+        {
+            ProcessTagCommand(tag);
+        }
+    }
+
+    private void StartTyping(string text)
+    {
+        _currentTypingText = text;
+        _currentTypingCoroutine = StartCoroutine(TypeTextCoroutine(text));
+    }
+
+    private void SkipTyping()
+    {
+        if (_currentTypingCoroutine != null)
+        {
+            StopCoroutine(_currentTypingCoroutine);
+            _currentTypingCoroutine = null;
+        }
+
+        dialogueBox.text = _currentTypingText;
+        RefreshDialogueWindowSize(_currentTypingText);
+        _isTyping = false;
+    }
+
+    private void ShowChoices()
+    {
+        _isShowingChoices = true;
+        RefreshDialogueWindowSize();
+
+        choiceButton1.gameObject.SetActive(false);
+        choiceButton2.gameObject.SetActive(false);
+        choiceButton3.gameObject.SetActive(false);
+
+        for (int i = 0; i < _StoryScript.currentChoices.Count && i < 3; i++)
+        {
+            string cleanedText = CleanChoiceText(_StoryScript.currentChoices[i].text);
+            switch (i)
+            {
+                case 0:
+                    choiceText1.text = cleanedText;
+                    choiceButton1.gameObject.SetActive(true);
+                    SetupButtonListener(choiceButton1, 0);
+                    break;
+                case 1:
+                    choiceText2.text = cleanedText;
+                    choiceButton2.gameObject.SetActive(true);
+                    SetupButtonListener(choiceButton2, 1);
+                    break;
+                case 2:
+                    choiceText3.text = cleanedText;
+                    choiceButton3.gameObject.SetActive(true);
+                    SetupButtonListener(choiceButton3, 2);
+                    break;
+            }
+        }
+
+        choicePanel.SetActive(true);
+        UpdateChoicePanelPosition();
+    }
+
+    private void SetupButtonListener(Button button, int index)
+    {
+        button.onClick.RemoveAllListeners();
+        button.onClick.AddListener(() =>
+        {
+            if (_isShowingChoices)
+            {
+                MakeChoice(index);
+            }
+        });
+    }
+
+    private string CleanChoiceText(string text)
+    {
+        text = text.Trim('"', '«', '»');
+        text = Regex.Replace(text, @"\([^)]+[+-]\d+[^)]*\)", string.Empty).Trim();
+        return text;
+    }
+
+    private void MakeChoice(int choiceIndex)
+    {
+        if (!_isShowingChoices)
+        {
+            return;
+        }
+
+        if (choiceIndex < 0 || choiceIndex >= _StoryScript.currentChoices.Count)
+        {
+            return;
+        }
+
+        ApplyChoiceEffectsFromText(_StoryScript.currentChoices[choiceIndex].text);
+        _StoryScript.ChooseChoiceIndex(choiceIndex);
+        HideAllChoices();
+        dialogueBox.text = string.Empty;
+        RefreshDialogueWindowSize(string.Empty);
+        DisplayNextLine();
+    }
+
+    private IEnumerator TypeTextCoroutine(string text)
+    {
+        _isTyping = true;
+        dialogueBox.text = string.Empty;
+        RefreshDialogueWindowSize(string.Empty, true);
+
+        foreach (char letter in text)
+        {
+            dialogueBox.text += letter;
+            RefreshDialogueWindowSize(dialogueBox.text, true);
+            yield return new WaitForSeconds(0.05f);
+        }
+
+        _isTyping = false;
+        _currentTypingCoroutine = null;
+    }
+
+    public void StartMiniGameFromDialogue(string sceneName)
+    {
+        SaveCurrentGameState();
+        SaveStats();
+        string launchBackground = GetCurrentBackgroundName();
+        if (!string.IsNullOrEmpty(launchBackground))
+        {
+            PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.MiniGameLaunchBackgroundKey), launchBackground);
+        }
+
+        // Bonus mini-games should return exactly to the same dialogue moment.
+        if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
+        {
+            PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
+            GameSaveSystem.MarkLoadFromSave();
+        }
+        else
+        {
+            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "after_" + sceneName.ToLowerInvariant());
+            PlayerPrefs.Save();
+        }
+
+        EnsureNormalTimeScale();
+        SceneManager.LoadScene(sceneName);
+    }
+
+    private string GetCurrentBackgroundName()
+    {
+        if (!string.IsNullOrWhiteSpace(_currentBackgroundName))
+        {
+            return _currentBackgroundName;
+        }
+
+        if (background != null && background.sprite != null)
+        {
+            return background.sprite.name;
+        }
+
+        return string.Empty;
+    }
+
+    public void PlaySound(string soundName)
+    {
+        AudioClip sound = Resources.Load<AudioClip>("Sounds/" + soundName);
+        if (sound != null)
+        {
+            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position);
+        }
+    }
+
+    public void SaveGame()
+    {
+        SaveCurrentGameState();
+    }
+
+    public void OpenSaveMenu()
+    {
+        if (!_isPaused)
+        {
+            OpenPauseMenu();
+        }
+
+        _saveLoadMenuMode = SaveLoadMenuMode.Save;
+        if (pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(false);
+        }
+
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(true);
+        }
+
+        RefreshSaveLoadMenuVisual();
+    }
+
+    public void OpenLoadMenu()
+    {
+        if (!_isPaused)
+        {
+            OpenPauseMenu();
+        }
+
+        _saveLoadMenuMode = SaveLoadMenuMode.Load;
+        if (pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(false);
+        }
+
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(true);
+        }
+
+        RefreshSaveLoadMenuVisual();
+    }
+
+    public void CloseSaveLoadMenu()
+    {
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(false);
+        }
+
+        _saveLoadMenuMode = SaveLoadMenuMode.None;
+        if (_isPaused && pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(true);
+        }
+    }
+
+    public void SaveGameAndGoToMainMenu()
+    {
+        SaveCurrentGameState();
+        EnsureNormalTimeScale();
+        SceneManager.LoadScene(0);
+    }
+
+    public void OpenPhoneScreenFromButton()
+    {
+        SaveCurrentGameState();
+        SaveStats();
+
+        string labelToSave = string.IsNullOrEmpty(_phoneReturnLabel)
+            ? defaultPhoneReturnLabel
+            : _phoneReturnLabel;
+
+        PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, labelToSave);
+        PlayerPrefs.Save();
+        EnsureNormalTimeScale();
+        SceneManager.LoadScene(phoneSceneName);
+    }
+
+    private void ProcessTagCommand(string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+        {
+            return;
+        }
+
+        string[] parts = tag.Split(':');
+        if (parts.Length == 2 && parts[0].Equals("phone_button", StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyPhoneButtonCommand(parts[1]);
+            return;
+        }
+
+        if (parts.Length == 2 && parts[0].Equals("phone_return", StringComparison.OrdinalIgnoreCase))
+        {
+            SetPhoneReturnLabel(parts[1]);
+            return;
+        }
+
+        if (parts.Length != 3 || !parts[0].Equals("stat", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!int.TryParse(parts[2], out int delta))
+        {
+            return;
+        }
+
+        ModifyStat(parts[1], delta);
+    }
+
+    private void ApplyChoiceEffectsFromText(string choiceText)
+    {
+        if (string.IsNullOrWhiteSpace(choiceText))
+        {
+            return;
+        }
+
+        MatchCollection bracketMatches = Regex.Matches(choiceText, @"\(([^)]*)\)");
+        foreach (Match bracketMatch in bracketMatches)
+        {
+            string[] tokens = bracketMatch.Groups[1].Value.Split(',', ';');
+            foreach (string rawToken in tokens)
+            {
+                Match effectMatch = Regex.Match(rawToken.Trim(), @"^([+-]?\d+)\s+(.+)$");
+                if (!effectMatch.Success)
+                {
+                    continue;
+                }
+
+                if (!int.TryParse(effectMatch.Groups[1].Value, out int delta))
+                {
+                    continue;
+                }
+
+                string statName = effectMatch.Groups[2].Value.Trim();
+                ModifyStat(statName, delta);
+            }
+        }
+    }
+
+    private void AddStatFromInk(string statName, int delta)
+    {
+        ModifyStat(statName, delta);
+    }
+
+    private void SetStatFromInk(string statName, int value)
+    {
+        if (!TryParseStat(statName, out StoryStat stat))
+        {
+            Debug.LogWarning($"Unknown stat: {statName}");
+            return;
+        }
+
+        SetStat(stat, value);
+    }
+
+    private object GetStatFromInk(string statName)
+    {
+        if (!TryParseStat(statName, out StoryStat stat))
+        {
+            Debug.LogWarning($"Unknown stat: {statName}");
+            return 0;
+        }
+
+        return GetStat(stat);
+    }
+
+    private void ModifyStat(string statName, int delta)
+    {
+        if (!TryParseStat(statName, out StoryStat stat))
+        {
+            Debug.LogWarning($"Unknown stat: {statName}");
+            return;
+        }
+
+        int before = GetStat(stat);
+        int after = Mathf.Clamp(before + delta, minStatValue, maxStatValue);
+        SetStat(stat, after);
+        Debug.Log($"{GetStatDisplayName(stat)}: {before} -> {after}");
+    }
+
+    private bool TryParseStat(string rawName, out StoryStat stat)
+    {
+        stat = StoryStat.Empathy;
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return false;
+        }
+
+        string normalized = rawName.Trim().ToLowerInvariant();
+        normalized = normalized.Replace('ё', 'е');
+        normalized = normalized.Replace(" ", string.Empty);
+        normalized = normalized.Replace("_", string.Empty);
+        normalized = normalized.Replace("-", string.Empty);
+
+        switch (normalized)
+        {
+            case "empathy":
+            case "эмпатия":
+                stat = StoryStat.Empathy;
+                return true;
+            case "rationality":
+            case "рациональность":
+                stat = StoryStat.Rationality;
+                return true;
+            case "aggression":
+            case "агрессия":
+            case "агресия":
+                stat = StoryStat.Aggression;
+                return true;
+            case "starfavor":
+            case "starluck":
+            case "благосклонностьзвезд":
+            case "благосклонностьзвезды":
+                stat = StoryStat.StarFavor;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private int GetStat(StoryStat stat)
+    {
+        return stat switch
+        {
+            StoryStat.Empathy => _empathy,
+            StoryStat.Rationality => _rationality,
+            StoryStat.Aggression => _aggression,
+            StoryStat.StarFavor => _starFavor,
+            _ => 0
+        };
+    }
+
+    private void SetStat(StoryStat stat, int value)
+    {
+        int clamped = Mathf.Clamp(value, minStatValue, maxStatValue);
+        switch (stat)
+        {
+            case StoryStat.Empathy:
+                _empathy = clamped;
+                break;
+            case StoryStat.Rationality:
+                _rationality = clamped;
+                break;
+            case StoryStat.Aggression:
+                _aggression = clamped;
+                break;
+            case StoryStat.StarFavor:
+                _starFavor = clamped;
+                break;
+        }
+
+        UpdateStatsUI();
+        SaveStats();
+    }
+
+    private string GetStatDisplayName(StoryStat stat)
+    {
+        return stat switch
+        {
+            StoryStat.Empathy => "Эмпатия",
+            StoryStat.Rationality => "Рациональность",
+            StoryStat.Aggression => "Агрессия",
+            StoryStat.StarFavor => "Благосклонность звёзд",
+            _ => stat.ToString()
+        };
+    }
+
+    private void LoadStats()
+    {
+        _empathy = PlayerPrefs.GetInt(GameSaveSystem.EmpathyKey, startingEmpathy);
+        _rationality = PlayerPrefs.GetInt(GameSaveSystem.RationalityKey, startingRationality);
+        _aggression = PlayerPrefs.GetInt(GameSaveSystem.AggressionKey, startingAggression);
+        _starFavor = PlayerPrefs.GetInt(GameSaveSystem.StarFavorKey, startingStarFavor);
+    }
+
+    private void SaveStats()
+    {
+        PlayerPrefs.SetInt(GameSaveSystem.EmpathyKey, _empathy);
+        PlayerPrefs.SetInt(GameSaveSystem.RationalityKey, _rationality);
+        PlayerPrefs.SetInt(GameSaveSystem.AggressionKey, _aggression);
+        PlayerPrefs.SetInt(GameSaveSystem.StarFavorKey, _starFavor);
+        PlayerPrefs.Save();
+    }
+
+    private bool TryLoadFromSave()
+    {
+        if (!GameSaveSystem.ConsumeLoadFromSaveFlag())
+        {
+            return false;
+        }
+
+        if (!GameSaveSystem.TryGetSavedStoryState(out string storyStateJson))
+        {
+            return false;
+        }
+
+        _StoryScript.state.LoadJson(storyStateJson);
+        return true;
+    }
+
+    private void SaveCurrentGameState()
+    {
+        if (_StoryScript == null)
+        {
+            return;
+        }
+
+        SaveStats();
+        SaveVisualState();
+        SavePhoneButtonState();
+        SaveDialogueState();
+        GameSaveSystem.SaveStoryState(_StoryScript.state.ToJson(), SceneManager.GetActiveScene().name);
+    }
+
+    private void SaveVisualState()
+    {
+        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveCharacterKey), _currentCharacterName ?? "None");
+        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveBackgroundKey), _currentBackgroundName ?? string.Empty);
+        PlayerPrefs.Save();
+    }
+
+    private void RestoreVisualStateFromSave()
+    {
+        string savedBackground = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveBackgroundKey), string.Empty);
+        if (!string.IsNullOrEmpty(savedBackground))
+        {
+            ChangeBackground(savedBackground);
+        }
+
+        string savedCharacter = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveCharacterKey), "None");
+        ChangeCharacter(savedCharacter);
+    }
+
+    private void SetupPhoneButton()
+    {
+        if (openPhoneButton == null)
+        {
+            return;
+        }
+
+        openPhoneButton.onClick.RemoveListener(OpenPhoneScreenFromButton);
+        openPhoneButton.onClick.AddListener(OpenPhoneScreenFromButton);
+    }
+
+    private void SetupPauseMenu()
+    {
+        if (pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(false);
+        }
+
+        if (pauseOpenButton != null)
+        {
+            pauseOpenButton.onClick.RemoveListener(OpenPauseMenu);
+            pauseOpenButton.onClick.AddListener(OpenPauseMenu);
+        }
+    }
+
+    private void SetupSaveLoadMenu()
+    {
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(false);
+        }
+
+        for (int i = 0; i < saveLoadSlotButtons.Length; i++)
+        {
+            if (saveLoadSlotButtons[i] == null)
+            {
+                continue;
+            }
+
+            int slotIndex = i + 1;
+            saveLoadSlotButtons[i].onClick.RemoveAllListeners();
+            saveLoadSlotButtons[i].onClick.AddListener(() => OnSaveLoadSlotClicked(slotIndex));
+        }
+
+        RefreshSaveLoadMenuVisual();
+    }
+
+    private void HandlePhoneButtonCommandFromInk(string command)
+    {
+        ApplyPhoneButtonCommand(command);
+    }
+
+    private void SetPhoneReturnLabelFromInk(string label)
+    {
+        SetPhoneReturnLabel(label);
+    }
+
+    private void ApplyPhoneButtonCommand(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+        {
+            return;
+        }
+
+        string normalized = command.Trim().ToLowerInvariant();
+        switch (normalized)
+        {
+            case "show":
+            case "on":
+            case "1":
+                SetPhoneButtonVisible(true);
+                break;
+            case "hide":
+            case "off":
+            case "0":
+                SetPhoneButtonVisible(false);
+                break;
+            default:
+                if (normalized.StartsWith("label="))
+                {
+                    SetPhoneReturnLabel(command.Substring("label=".Length).Trim());
+                }
+                break;
+        }
+    }
+
+    private void SetPhoneButtonVisible(bool visible)
+    {
+        if (openPhoneButton == null)
+        {
+            return;
+        }
+
+        openPhoneButton.gameObject.SetActive(visible);
+        SavePhoneButtonState();
+    }
+
+    private void SetPhoneReturnLabel(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            return;
+        }
+
+        _phoneReturnLabel = label.Trim();
+        SavePhoneButtonState();
+    }
+
+    private void SavePhoneButtonState()
+    {
+        int isVisible = (openPhoneButton != null && openPhoneButton.gameObject.activeSelf) ? 1 : 0;
+        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneButtonVisibleKey), isVisible);
+        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneReturnLabelKey), _phoneReturnLabel ?? defaultPhoneReturnLabel);
+        PlayerPrefs.Save();
+    }
+
+    private void RestorePhoneButtonState()
+    {
+        _phoneReturnLabel = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneReturnLabelKey), defaultPhoneReturnLabel);
+
+        bool defaultVisible = !hidePhoneButtonOnStart;
+        bool isVisible = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneButtonVisibleKey), defaultVisible ? 1 : 0) == 1;
+
+        if (openPhoneButton != null)
+        {
+            openPhoneButton.gameObject.SetActive(isVisible);
+        }
+    }
+
+    private void SaveDialogueState()
+    {
+        string textToSave = _isTyping ? _currentTypingText : dialogueBox.text;
+        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveDialogueTextKey), textToSave ?? string.Empty);
+        PlayerPrefs.Save();
+    }
+
+    private bool RestoreDialogueTextFromSave()
+    {
+        string savedDialogueText = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveDialogueTextKey), string.Empty);
+        if (string.IsNullOrWhiteSpace(savedDialogueText))
+        {
+            return false;
+        }
+
+        _isTyping = false;
+        _currentTypingText = savedDialogueText;
+        dialogueBox.text = savedDialogueText;
+        RefreshDialogueWindowSize(savedDialogueText, true);
+        return true;
+    }
+
+    private void RefreshDialogueWindowSize(string previewText = null, bool immediate = false)
+    {
+        if (!autoResizeDialogueWindow || dialogueBox == null)
+        {
+            UpdateNameBoxPosition();
+            return;
+        }
+
+        RectTransform targetRect = dialogueWindowRect;
+        if (targetRect == null)
+        {
+            targetRect = dialogueBox.rectTransform.parent as RectTransform;
+        }
+
+        if (targetRect == null)
+        {
+            UpdateNameBoxPosition();
+            return;
+        }
+
+        Canvas.ForceUpdateCanvases();
+
+        float textWidth = dialogueBox.rectTransform.rect.width;
+        if (textWidth <= 1f)
+        {
+            LayoutRebuilder.ForceRebuildLayoutImmediate(dialogueBox.rectTransform);
+            textWidth = dialogueBox.rectTransform.rect.width;
+        }
+
+        string textToMeasure = previewText ?? dialogueBox.text;
+        if (string.IsNullOrEmpty(textToMeasure))
+        {
+            textToMeasure = " ";
+        }
+
+        Vector2 preferred = dialogueBox.GetPreferredValues(textToMeasure, textWidth, Mathf.Infinity);
+        float desiredHeight = Mathf.Clamp(
+            preferred.y + dialogueWindowVerticalPadding,
+            dialogueWindowMinHeight,
+            dialogueWindowMaxHeight);
+
+        if (immediate || !smoothDialogueWindowResize || dialogueWindowResizeDuration <= 0.001f)
+        {
+            if (_dialogueResizeCoroutine != null)
+            {
+                StopCoroutine(_dialogueResizeCoroutine);
+                _dialogueResizeCoroutine = null;
+            }
+
+            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
+            UpdateChoicePanelPosition();
+            UpdateNameBoxPosition();
+            return;
+        }
+
+        if (_dialogueResizeCoroutine != null)
+        {
+            StopCoroutine(_dialogueResizeCoroutine);
+        }
+
+        _dialogueResizeCoroutine = StartCoroutine(AnimateDialogueWindowHeight(targetRect, desiredHeight, dialogueWindowResizeDuration));
+    }
+
+    private IEnumerator AnimateDialogueWindowHeight(RectTransform targetRect, float desiredHeight, float duration)
+    {
+        float startHeight = targetRect.rect.height;
+        float elapsed = 0f;
+
+        while (elapsed < duration && targetRect != null)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float eased = Mathf.SmoothStep(0f, 1f, t);
+            float newHeight = Mathf.Lerp(startHeight, desiredHeight, eased);
+            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, newHeight);
+            UpdateChoicePanelPosition();
+            UpdateNameBoxPosition();
+            yield return null;
+        }
+
+        if (targetRect != null)
+        {
+            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
+            UpdateChoicePanelPosition();
+            UpdateNameBoxPosition();
+        }
+
+        _dialogueResizeCoroutine = null;
+    }
+
+    private void UpdateChoicePanelPosition()
+    {
+        if (!bindChoicePanelToDialogueBottom || choicePanel == null || dialogueBox == null)
+        {
+            return;
+        }
+
+        RectTransform sourceRect = dialogueWindowRect;
+        if (sourceRect == null)
+        {
+            sourceRect = dialogueBox.rectTransform.parent as RectTransform;
+        }
+
+        RectTransform targetRect = choicePanelRect;
+        if (targetRect == null)
+        {
+            targetRect = choicePanel.GetComponent<RectTransform>();
+        }
+
+        if (sourceRect == null || targetRect == null)
+        {
+            return;
+        }
+
+        if (!choicePanel.activeInHierarchy)
+        {
+            return;
+        }
+
+        RectTransform parentRect = targetRect.parent as RectTransform;
+        if (parentRect == null)
+        {
+            return;
+        }
+
+        Vector3[] sourceCorners = new Vector3[4];
+        sourceRect.GetWorldCorners(sourceCorners);
+        Vector3 sourceBottomWorld = (sourceCorners[0] + sourceCorners[3]) * 0.5f;
+
+        Canvas canvas = parentRect.GetComponentInParent<Canvas>();
+        Camera uiCamera = null;
+        if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+        {
+            uiCamera = canvas.worldCamera;
+        }
+
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                parentRect,
+                RectTransformUtility.WorldToScreenPoint(uiCamera, sourceBottomWorld),
+                uiCamera,
+                out Vector2 sourceBottomLocal))
+        {
+            return;
+        }
+
+        float desiredTopLocalY = sourceBottomLocal.y - choicePanelBottomSpacing;
+        float topOffsetFromPivot = targetRect.rect.height * (1f - targetRect.pivot.y);
+        float desiredAnchoredY = desiredTopLocalY - topOffsetFromPivot;
+
+        Vector2 anchored = targetRect.anchoredPosition;
+        if (Mathf.Abs(anchored.y - desiredAnchoredY) <= 0.01f)
+        {
+            return;
+        }
+
+        targetRect.anchoredPosition = new Vector2(anchored.x, desiredAnchoredY);
+    }
+
+    private void UpdateStatsUI()
+    {
+        if (statsText == null)
+        {
+            return;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.AppendLine($"Эмпатия: {_empathy}");
+        sb.AppendLine($"Рациональность: {_rationality}");
+        sb.AppendLine($"Агрессия: {_aggression}");
+        sb.Append($"Благосклонность звёзд: {_starFavor}");
+        statsText.text = sb.ToString();
+    }
+
+    public void OpenPauseMenu()
+    {
+        if (_isPaused)
+        {
+            return;
+        }
+
+        _isPaused = true;
+
+        if (setTimeScaleOnPause)
+        {
+            Time.timeScale = 0f;
+        }
+
+        _dialogueTextBoxWasActive = dialogueTextBoxRoot != null && dialogueTextBoxRoot.activeSelf;
+        _nameBoxWasActive = nameBoxRoot != null && nameBoxRoot.activeSelf;
+        _choicePanelWasActive = choicePanel != null && choicePanel.activeSelf;
+        _phoneButtonWasActive = openPhoneButton != null && openPhoneButton.gameObject.activeSelf;
+
+        if (dialogueTextBoxRoot != null)
+        {
+            dialogueTextBoxRoot.SetActive(false);
+        }
+
+        if (nameBoxRoot != null)
+        {
+            nameBoxRoot.SetActive(false);
+        }
+
+        if (choicePanel != null)
+        {
+            choicePanel.SetActive(false);
+        }
+
+        if (hidePhoneButtonWhilePaused && openPhoneButton != null)
+        {
+            openPhoneButton.gameObject.SetActive(false);
+        }
+
+        if (pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(true);
+        }
+
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(false);
+        }
+
+        _saveLoadMenuMode = SaveLoadMenuMode.None;
+    }
+
+    public void ClosePauseMenu()
+    {
+        if (!_isPaused)
+        {
+            return;
+        }
+
+        _isPaused = false;
+
+        if (setTimeScaleOnPause)
+        {
+            Time.timeScale = 1f;
+        }
+
+        if (pauseMenuRoot != null)
+        {
+            pauseMenuRoot.SetActive(false);
+        }
+
+        if (saveLoadMenuRoot != null)
+        {
+            saveLoadMenuRoot.SetActive(false);
+        }
+
+        if (dialogueTextBoxRoot != null)
+        {
+            dialogueTextBoxRoot.SetActive(_dialogueTextBoxWasActive);
+        }
+
+        if (nameBoxRoot != null)
+        {
+            nameBoxRoot.SetActive(_nameBoxWasActive);
+        }
+
+        if (choicePanel != null)
+        {
+            choicePanel.SetActive(_choicePanelWasActive);
+        }
+
+        if (hidePhoneButtonWhilePaused && openPhoneButton != null)
+        {
+            openPhoneButton.gameObject.SetActive(_phoneButtonWasActive);
+        }
+
+        _saveLoadMenuMode = SaveLoadMenuMode.None;
+    }
+
+    public void TogglePauseMenu()
+    {
+        if (_isPaused)
+        {
+            ClosePauseMenu();
+        }
+        else
+        {
+            OpenPauseMenu();
+        }
+    }
+
+    private void EnsureNormalTimeScale()
+    {
+        if (setTimeScaleOnPause)
+        {
+            Time.timeScale = 1f;
+        }
+    }
+
+    private void OnSaveLoadSlotClicked(int slot)
+    {
+        if (slot < 1 || slot > GameSaveSystem.SaveSlotCount)
+        {
+            return;
+        }
+
+        GameSaveSystem.SetActiveSaveSlot(slot);
+
+        if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
+        {
+            SaveCurrentGameState();
+            SetSaveLoadHint($"Сохранено в слот {slot}.");
+            RefreshSaveLoadMenuVisual();
+            return;
+        }
+
+        if (_saveLoadMenuMode == SaveLoadMenuMode.Load)
+        {
+            if (!GameSaveSystem.HasSave(slot))
+            {
+                SetSaveLoadHint($"Слот {slot} пуст.");
+                RefreshSaveLoadMenuVisual();
+                return;
+            }
+
+            GameSaveSystem.MarkLoadFromSave();
+            string sceneName = GameSaveSystem.GetSavedSceneName("Game", slot);
+            EnsureNormalTimeScale();
+            SceneManager.LoadScene(sceneName);
+        }
+    }
+
+    private void RefreshSaveLoadMenuVisual()
+    {
+        if (saveLoadMenuTitleText != null)
+        {
+            saveLoadMenuTitleText.text = _saveLoadMenuMode switch
+            {
+                SaveLoadMenuMode.Save => "Сохранение",
+                SaveLoadMenuMode.Load => "Загрузка",
+                _ => "Слоты"
+            };
+        }
+
+        for (int i = 0; i < saveLoadSlotTexts.Length; i++)
+        {
+            if (saveLoadSlotTexts[i] == null)
+            {
+                continue;
+            }
+
+            int slot = i + 1;
+            bool hasSave = GameSaveSystem.HasSave(slot);
+            string suffix = hasSave ? "Занят" : "Пуст";
+            saveLoadSlotTexts[i].text = $"Слот {slot} — {suffix}";
+        }
+
+        if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
+        {
+            SetSaveLoadHint("Выберите слот для сохранения.");
+        }
+        else if (_saveLoadMenuMode == SaveLoadMenuMode.Load)
+        {
+            SetSaveLoadHint("Выберите слот для загрузки.");
+        }
+    }
+
+    private void SetSaveLoadHint(string text)
+    {
+        if (saveLoadMenuHintText != null)
+        {
+            saveLoadMenuHintText.text = text;
+        }
+    }
+
+    private void UpdateNameBoxVisibility(bool show)
+    {
+        if (nameBoxRoot == null)
+        {
+            return;
+        }
+
+        bool shouldShow = show || !hideNameBoxForNarration;
+        nameBoxRoot.SetActive(shouldShow);
+    }
+
+    private void InitializeDialogueRoots()
+    {
+        if (dialogueTextBoxRoot != null)
+        {
+            dialogueTextBoxRoot.SetActive(true);
+        }
+
+        UpdateNameBoxVisibility(false);
+        UpdateNameBoxPosition();
+    }
+
+    private void UpdateNameBoxPosition()
+    {
+        if (!stickNameBoxToDialogueTextBox || nameBoxRoot == null)
+        {
+            return;
+        }
+
+        RectTransform nameRect = nameBoxRoot.GetComponent<RectTransform>();
+        if (nameRect == null)
+        {
+            return;
+        }
+
+        RectTransform textRect = null;
+        if (dialogueTextBoxRoot != null)
+        {
+            textRect = dialogueTextBoxRoot.GetComponent<RectTransform>();
+        }
+        else if (dialogueBox != null)
+        {
+            textRect = dialogueBox.rectTransform.parent as RectTransform;
+        }
+
+        if (textRect == null)
+        {
+            return;
+        }
+
+        RectTransform parentRect = nameRect.parent as RectTransform;
+        if (parentRect == null)
+        {
+            return;
+        }
+
+        // Stable local calculation: place NameBox above DialogueBox by rect heights.
+        float textTopLocalY = textRect.anchoredPosition.y + (textRect.rect.height * (1f - textRect.pivot.y));
+        float nameBottomOffsetFromPivot = nameRect.rect.height * nameRect.pivot.y;
+        float desiredAnchoredY = textTopLocalY + nameBoxTopOffset + nameBottomOffsetFromPivot;
+        Vector2 anchored = nameRect.anchoredPosition;
+        float desiredAnchoredX = keepNameBoxXPosition
+            ? anchored.x
+            : textRect.anchoredPosition.x;
+
+        if (Mathf.Abs(anchored.y - desiredAnchoredY) <= 0.01f &&
+            Mathf.Abs(anchored.x - desiredAnchoredX) <= 0.01f)
+        {
+            return;
+        }
+
+        nameRect.anchoredPosition = new Vector2(desiredAnchoredX, desiredAnchoredY);
+    }
+
+    private void OnApplicationQuit()
+    {
+        EnsureNormalTimeScale();
+    }
+}

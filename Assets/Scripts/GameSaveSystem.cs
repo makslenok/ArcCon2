@@ -1,0 +1,175 @@
+using UnityEngine;
+
+public static class GameSaveSystem
+{
+    public const int SaveSlotCount = 5;
+    public const int DefaultSlot = 1;
+    public const string ActiveSaveSlotKey = "active_save_slot";
+
+    public const string SaveExistsKey = "save_exists";
+    public const string SaveStoryStateKey = "save_story_state_json";
+    public const string SaveSceneNameKey = "save_scene_name";
+    public const string SaveCharacterKey = "save_character_name";
+    public const string SaveBackgroundKey = "save_background_name";
+    public const string SaveDialogueTextKey = "save_dialogue_text";
+    public const string MiniGameLaunchBackgroundKey = "minigame_launch_background";
+    public const string PhoneButtonVisibleKey = "phone_button_visible";
+    public const string PhoneReturnLabelKey = "phone_return_label";
+    public const string LoadFromSaveFlagKey = "load_from_save";
+    public const string ContinueLabelKey = "ContinueLabel";
+
+    public const string EmpathyKey = "stat_empathy";
+    public const string RationalityKey = "stat_rationality";
+    public const string AggressionKey = "stat_aggression";
+    public const string StarFavorKey = "stat_star_favor";
+
+    public const string CalculatorMiniGameSolvedKey = "minigame_calculator_clue_solved";
+    public const string CalculatorMiniGameRewardGivenKey = "minigame_calculator_clue_solved_reward_given";
+    public const string JournalClue1UnlockedKey = "journal_unlocked_journal_clue_1";
+    public const string JournalClue1EntryKey = "journal_entry_journal_clue_1";
+
+    public static int GetActiveSaveSlot()
+    {
+        int slot = PlayerPrefs.GetInt(ActiveSaveSlotKey, DefaultSlot);
+        return Mathf.Clamp(slot, 1, SaveSlotCount);
+    }
+
+    public static void SetActiveSaveSlot(int slot)
+    {
+        int clamped = Mathf.Clamp(slot, 1, SaveSlotCount);
+        PlayerPrefs.SetInt(ActiveSaveSlotKey, clamped);
+        PlayerPrefs.Save();
+    }
+
+    public static bool HasSave(int? slot = null)
+    {
+        return PlayerPrefs.GetInt(GetSlotKey(SaveExistsKey, slot), 0) == 1;
+    }
+
+    public static bool HasAnySave()
+    {
+        for (int slot = 1; slot <= SaveSlotCount; slot++)
+        {
+            if (HasSave(slot))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static int FindFirstSavedSlot()
+    {
+        for (int slot = 1; slot <= SaveSlotCount; slot++)
+        {
+            if (HasSave(slot))
+            {
+                return slot;
+            }
+        }
+
+        return DefaultSlot;
+    }
+
+    public static void SaveStoryState(string storyStateJson, string sceneName, int? slot = null)
+    {
+        if (string.IsNullOrEmpty(storyStateJson) || string.IsNullOrEmpty(sceneName))
+        {
+            return;
+        }
+
+        PlayerPrefs.SetString(GetSlotKey(SaveStoryStateKey, slot), storyStateJson);
+        PlayerPrefs.SetString(GetSlotKey(SaveSceneNameKey, slot), sceneName);
+        PlayerPrefs.SetInt(GetSlotKey(SaveExistsKey, slot), 1);
+        PlayerPrefs.Save();
+    }
+
+    public static string GetSavedSceneName(string fallbackScene = "Game", int? slot = null)
+    {
+        return PlayerPrefs.GetString(GetSlotKey(SaveSceneNameKey, slot), fallbackScene);
+    }
+
+    public static bool TryGetSavedStoryState(out string storyStateJson, int? slot = null)
+    {
+        storyStateJson = PlayerPrefs.GetString(GetSlotKey(SaveStoryStateKey, slot), string.Empty);
+        return !string.IsNullOrEmpty(storyStateJson);
+    }
+
+    public static void MarkLoadFromSave()
+    {
+        PlayerPrefs.SetInt(LoadFromSaveFlagKey, 1);
+        PlayerPrefs.Save();
+    }
+
+    public static bool ConsumeLoadFromSaveFlag()
+    {
+        bool shouldLoad = PlayerPrefs.GetInt(LoadFromSaveFlagKey, 0) == 1;
+        if (shouldLoad)
+        {
+            PlayerPrefs.SetInt(LoadFromSaveFlagKey, 0);
+            PlayerPrefs.Save();
+        }
+
+        return shouldLoad;
+    }
+
+    public static void ResetForNewGame(bool clearSavedGame = true)
+    {
+        PlayerPrefs.DeleteKey(ContinueLabelKey);
+        PlayerPrefs.DeleteKey(LoadFromSaveFlagKey);
+        PlayerPrefs.SetInt(ActiveSaveSlotKey, DefaultSlot);
+
+        PlayerPrefs.DeleteKey(EmpathyKey);
+        PlayerPrefs.DeleteKey(RationalityKey);
+        PlayerPrefs.DeleteKey(AggressionKey);
+        PlayerPrefs.DeleteKey(StarFavorKey);
+
+        // Reset bonus mini-game and first clue progress for a clean new run.
+        PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
+        PlayerPrefs.DeleteKey(CalculatorMiniGameRewardGivenKey);
+        PlayerPrefs.DeleteKey(JournalClue1UnlockedKey);
+        PlayerPrefs.DeleteKey(JournalClue1EntryKey);
+
+        if (clearSavedGame)
+        {
+            DeleteSavedGame();
+        }
+
+        PlayerPrefs.Save();
+    }
+
+    public static void DeleteSavedGame()
+    {
+        for (int slot = 1; slot <= SaveSlotCount; slot++)
+        {
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveExistsKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveStoryStateKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveSceneNameKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveCharacterKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveBackgroundKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(SaveDialogueTextKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(MiniGameLaunchBackgroundKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(PhoneButtonVisibleKey, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey(PhoneReturnLabelKey, slot));
+        }
+
+        PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
+        PlayerPrefs.DeleteKey(CalculatorMiniGameRewardGivenKey);
+        PlayerPrefs.DeleteKey(JournalClue1UnlockedKey);
+        PlayerPrefs.DeleteKey(JournalClue1EntryKey);
+        PlayerPrefs.DeleteKey(ActiveSaveSlotKey);
+        PlayerPrefs.Save();
+    }
+
+    public static string GetScopedKey(string baseKey, int? slot = null)
+    {
+        return GetSlotKey(baseKey, slot);
+    }
+
+    private static string GetSlotKey(string baseKey, int? slot = null)
+    {
+        int resolvedSlot = Mathf.Clamp(slot ?? GetActiveSaveSlot(), 1, SaveSlotCount);
+        return $"{baseKey}_slot_{resolvedSlot}";
+    }
+}
