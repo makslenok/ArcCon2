@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using System.Collections.Generic;
 
 public static class MobileAutoLayoutBootstrapper
 {
@@ -24,6 +25,12 @@ public static class MobileAutoLayoutBootstrapper
             if (scaler == null)
             {
                 continue;
+            }
+
+            AutoCanvasMatch legacyScaler = scaler.GetComponent<AutoCanvasMatch>();
+            if (legacyScaler != null)
+            {
+                legacyScaler.enabled = false;
             }
 
             ResponsiveCanvasScaler responsiveScaler = scaler.GetComponent<ResponsiveCanvasScaler>();
@@ -63,7 +70,49 @@ public static class MobileAutoLayoutBootstrapper
         }
 
         safeAreaFitter.Apply();
+        ConfigureFullBleedChildren(canvasRect);
         MoveSafeAreaChildren(canvasRect, safeAreaRoot);
+
+        UniversalResponsiveUILayout responsiveLayout = safeAreaRoot.GetComponent<UniversalResponsiveUILayout>();
+        if (responsiveLayout == null)
+        {
+            responsiveLayout = safeAreaRoot.gameObject.AddComponent<UniversalResponsiveUILayout>();
+        }
+
+        responsiveLayout.Apply();
+    }
+
+    private static void ConfigureFullBleedChildren(RectTransform canvasRect)
+    {
+        for (int i = 0; i < canvasRect.childCount; i++)
+        {
+            Transform child = canvasRect.GetChild(i);
+            if (!ShouldRemainFullBleed(child))
+            {
+                continue;
+            }
+
+            RectTransform rect = child as RectTransform;
+            if (rect == null)
+            {
+                continue;
+            }
+
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.localScale = Vector3.one;
+
+            AspectFillImage aspectFill = child.GetComponent<AspectFillImage>();
+            if (aspectFill == null)
+            {
+                aspectFill = child.gameObject.AddComponent<AspectFillImage>();
+            }
+
+            aspectFill.Apply();
+        }
     }
 
     private static RectTransform FindSafeAreaRoot(RectTransform canvasRect)
@@ -87,7 +136,9 @@ public static class MobileAutoLayoutBootstrapper
 
     private static void MoveSafeAreaChildren(RectTransform canvasRect, RectTransform safeAreaRoot)
     {
-        for (int i = canvasRect.childCount - 1; i >= 0; i--)
+        List<Transform> childrenToMove = new List<Transform>();
+
+        for (int i = 0; i < canvasRect.childCount; i++)
         {
             Transform child = canvasRect.GetChild(i);
             if (child == safeAreaRoot || ShouldRemainFullBleed(child))
@@ -95,6 +146,11 @@ public static class MobileAutoLayoutBootstrapper
                 continue;
             }
 
+            childrenToMove.Add(child);
+        }
+
+        foreach (Transform child in childrenToMove)
+        {
             child.SetParent(safeAreaRoot, false);
         }
 

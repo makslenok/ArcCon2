@@ -86,6 +86,7 @@ public class ScriptReader : MonoBehaviour
     private bool _isTyping;
     private string _currentTypingText = string.Empty;
     private Coroutine _dialogueResizeCoroutine;
+    private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _isPaused;
     private bool _dialogueTextBoxWasActive;
     private bool _nameBoxWasActive;
@@ -123,6 +124,7 @@ public class ScriptReader : MonoBehaviour
         SetupPauseMenu();
         SetupSaveLoadMenu();
         InitializeDialogueRoots();
+        SetupResponsiveStoryLayout();
 
         LoadStats();
         HideAllChoices();
@@ -279,6 +281,7 @@ public class ScriptReader : MonoBehaviour
             // Returning from phone flow may use ContinueLabel without loading full story state.
             // Restore last saved visuals first so background/character don't disappear.
             RestoreVisualStateFromSave();
+            continueLabel = NormalizeContinueLabel(continueLabel);
             _StoryScript.ChoosePathString(continueLabel);
             PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
         }
@@ -289,6 +292,22 @@ public class ScriptReader : MonoBehaviour
         }
 
         DisplayNextLine();
+    }
+
+    private string NormalizeContinueLabel(string continueLabel)
+    {
+        if (string.IsNullOrWhiteSpace(continueLabel))
+        {
+            return continueLabel;
+        }
+
+        string normalized = continueLabel.Trim();
+        if (normalized.Equals("after_calculatorminigame", StringComparison.OrdinalIgnoreCase))
+        {
+            return "scene2_room";
+        }
+
+        return normalized;
     }
 
     private void HideAllChoices()
@@ -317,6 +336,7 @@ public class ScriptReader : MonoBehaviour
 
         character.gameObject.SetActive(true);
         character.sprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
+        _responsiveStoryLayout?.Apply();
         nameTag.text = charName switch
         {
             "Dad" => "Продавец",
@@ -514,7 +534,7 @@ public class ScriptReader : MonoBehaviour
         // Calculator flow returns through a dedicated label to avoid restoring Ink call stack mid-call.
         if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
         {
-            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "after_calculatorminigame");
+            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "scene2_room");
             PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
             PlayerPrefs.Save();
         }
@@ -905,6 +925,8 @@ public class ScriptReader : MonoBehaviour
 
     private void SetupPauseMenu()
     {
+        ConfigureOverlayRoot(pauseMenuRoot);
+
         if (pauseMenuRoot != null)
         {
             pauseMenuRoot.SetActive(false);
@@ -912,6 +934,17 @@ public class ScriptReader : MonoBehaviour
 
         if (pauseOpenButton != null)
         {
+            ConfigureOverlayRoot(pauseOpenButton.transform.parent != null
+                ? pauseOpenButton.transform.parent.gameObject
+                : null);
+
+            SafeAreaCornerAnchor pauseAnchor = pauseOpenButton.GetComponent<SafeAreaCornerAnchor>();
+            if (pauseAnchor == null)
+            {
+                pauseAnchor = pauseOpenButton.gameObject.AddComponent<SafeAreaCornerAnchor>();
+            }
+
+            pauseAnchor.Apply();
             pauseOpenButton.onClick.RemoveListener(OpenPauseMenu);
             pauseOpenButton.onClick.AddListener(OpenPauseMenu);
         }
@@ -919,6 +952,8 @@ public class ScriptReader : MonoBehaviour
 
     private void SetupSaveLoadMenu()
     {
+        ConfigureOverlayRoot(saveLoadMenuRoot);
+
         if (saveLoadMenuRoot != null)
         {
             saveLoadMenuRoot.SetActive(false);
@@ -937,6 +972,37 @@ public class ScriptReader : MonoBehaviour
         }
 
         RefreshSaveLoadMenuVisual();
+    }
+
+    private void SetupResponsiveStoryLayout()
+    {
+        _responsiveStoryLayout = GetComponent<ResponsiveStoryUILayout>();
+        if (_responsiveStoryLayout == null)
+        {
+            _responsiveStoryLayout = gameObject.AddComponent<ResponsiveStoryUILayout>();
+        }
+
+        _responsiveStoryLayout.Apply();
+    }
+
+    private void ConfigureOverlayRoot(GameObject root)
+    {
+        if (root == null)
+        {
+            return;
+        }
+
+        RectTransform rect = root.transform as RectTransform;
+        if (rect == null)
+        {
+            return;
+        }
+
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.pivot = new Vector2(0.5f, 0.5f);
     }
 
     private void HandlePhoneButtonCommandFromInk(string command)
@@ -1048,6 +1114,7 @@ public class ScriptReader : MonoBehaviour
         if (!autoResizeDialogueWindow || dialogueBox == null)
         {
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1060,6 +1127,7 @@ public class ScriptReader : MonoBehaviour
         if (targetRect == null)
         {
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1095,6 +1163,7 @@ public class ScriptReader : MonoBehaviour
             targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
             UpdateChoicePanelPosition();
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1128,6 +1197,7 @@ public class ScriptReader : MonoBehaviour
             targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
             UpdateChoicePanelPosition();
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
         }
 
         _dialogueResizeCoroutine = null;
@@ -1135,6 +1205,12 @@ public class ScriptReader : MonoBehaviour
 
     private void UpdateChoicePanelPosition()
     {
+        if (_responsiveStoryLayout != null)
+        {
+            _responsiveStoryLayout.Apply();
+            return;
+        }
+
         if (!bindChoicePanelToDialogueBottom || choicePanel == null || dialogueBox == null)
         {
             return;
@@ -1435,6 +1511,12 @@ public class ScriptReader : MonoBehaviour
 
     private void UpdateNameBoxPosition()
     {
+        if (_responsiveStoryLayout != null)
+        {
+            _responsiveStoryLayout.Apply();
+            return;
+        }
+
         if (!stickNameBoxToDialogueTextBox || nameBoxRoot == null)
         {
             return;
