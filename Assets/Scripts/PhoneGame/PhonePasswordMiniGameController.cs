@@ -133,6 +133,18 @@ public class PhonePasswordMiniGameController : MonoBehaviour
         RefreshProgressVisual();
     }
 
+    public void OnBackToPhoneMainPressed()
+    {
+        if (_state != State.Input)
+        {
+            return;
+        }
+
+        _enteredCode = string.Empty;
+        RefreshProgressVisual();
+        SwitchState(State.MainScreen);
+    }
+
     public void OnTapWrongCodeScreen()
     {
         if (_state != State.Wrong)
