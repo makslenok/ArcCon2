@@ -9,6 +9,9 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 public class ScriptReader : MonoBehaviour
 {
@@ -134,11 +137,7 @@ public class ScriptReader : MonoBehaviour
             return;
         }
 
-        bool continueInput = Input.GetKeyDown(KeyCode.Space);
-        if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
-        {
-            continueInput = true;
-        }
+        bool continueInput = IsContinuePressedThisFrame();
 
         if (continueInput)
         {
@@ -154,15 +153,15 @@ public class ScriptReader : MonoBehaviour
 
         if (_isShowingChoices)
         {
-            if (Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1))
+            if (IsDigitPressedThisFrame(1))
             {
                 MakeChoice(0);
             }
-            else if (Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2))
+            else if (IsDigitPressedThisFrame(2))
             {
                 MakeChoice(1);
             }
-            else if (Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3))
+            else if (IsDigitPressedThisFrame(3))
             {
                 MakeChoice(2);
             }
@@ -176,12 +175,74 @@ public class ScriptReader : MonoBehaviour
             return false;
         }
 
+#if ENABLE_INPUT_SYSTEM
+        return EventSystem.current.IsPointerOverGameObject();
+#else
         if (Input.touchCount > 0)
         {
             return EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId);
         }
 
         return EventSystem.current.IsPointerOverGameObject();
+#endif
+    }
+
+    private bool IsContinuePressedThisFrame()
+    {
+#if ENABLE_INPUT_SYSTEM
+        bool continueInput = false;
+
+        if (Keyboard.current != null && Keyboard.current.spaceKey.wasPressedThisFrame)
+        {
+            continueInput = true;
+        }
+
+        if (!continueInput && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            continueInput = !IsPointerOverUI();
+        }
+
+        if (!continueInput && Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+        {
+            continueInput = !IsPointerOverUI();
+        }
+
+        return continueInput;
+#else
+        bool continueInput = Input.GetKeyDown(KeyCode.Space);
+        if (Input.GetMouseButtonDown(0) && !IsPointerOverUI())
+        {
+            continueInput = true;
+        }
+
+        return continueInput;
+#endif
+    }
+
+    private bool IsDigitPressedThisFrame(int digit)
+    {
+#if ENABLE_INPUT_SYSTEM
+        if (Keyboard.current == null)
+        {
+            return false;
+        }
+
+        return digit switch
+        {
+            1 => Keyboard.current.digit1Key.wasPressedThisFrame || Keyboard.current.numpad1Key.wasPressedThisFrame,
+            2 => Keyboard.current.digit2Key.wasPressedThisFrame || Keyboard.current.numpad2Key.wasPressedThisFrame,
+            3 => Keyboard.current.digit3Key.wasPressedThisFrame || Keyboard.current.numpad3Key.wasPressedThisFrame,
+            _ => false
+        };
+#else
+        return digit switch
+        {
+            1 => Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Keypad1),
+            2 => Input.GetKeyDown(KeyCode.Alpha2) || Input.GetKeyDown(KeyCode.Keypad2),
+            3 => Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Keypad3),
+            _ => false
+        };
+#endif
     }
 
     private void LoadStory()
@@ -450,11 +511,12 @@ public class ScriptReader : MonoBehaviour
             PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.MiniGameLaunchBackgroundKey), launchBackground);
         }
 
-        // Bonus mini-games should return exactly to the same dialogue moment.
+        // Calculator flow returns through a dedicated label to avoid restoring Ink call stack mid-call.
         if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
         {
-            PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
-            GameSaveSystem.MarkLoadFromSave();
+            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "after_calculatorminigame");
+            PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
+            PlayerPrefs.Save();
         }
         else
         {
