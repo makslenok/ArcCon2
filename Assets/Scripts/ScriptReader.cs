@@ -131,6 +131,8 @@ public class ScriptReader : MonoBehaviour
 
     private void Start()
     {
+        GameLocalization.LanguageChanged += HandleLanguageChanged;
+        GameLocalization.ApplyToScene();
         _phoneReturnLabel = defaultPhoneReturnLabel;
         SetupPhoneButton();
         SetupPauseMenu();
@@ -142,6 +144,11 @@ public class ScriptReader : MonoBehaviour
         HideAllChoices();
         LoadStory();
         UpdateStatsUI();
+    }
+
+    private void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= HandleLanguageChanged;
     }
 
     private void Update()
@@ -433,13 +440,7 @@ public class ScriptReader : MonoBehaviour
         character.gameObject.SetActive(true);
         character.sprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
         _responsiveStoryLayout?.Apply();
-        nameTag.text = charName switch
-        {
-            "Dad" => "Продавец",
-            "Alice" => "Алиса",
-            "Mark" => "Марк",
-            _ => charName
-        };
+        nameTag.text = GameLocalization.CharacterName(charName);
         UpdateNameBoxVisibility(true);
         PlayCharacterAppearEffect();
     }
@@ -611,6 +612,7 @@ public class ScriptReader : MonoBehaviour
 
     private void StartTyping(string text)
     {
+        text = GameLocalization.T(text);
         _currentTypingText = text;
         _currentTypingCoroutine = StartCoroutine(TypeTextCoroutine(text));
     }
@@ -639,7 +641,7 @@ public class ScriptReader : MonoBehaviour
 
         for (int i = 0; i < _StoryScript.currentChoices.Count && i < 3; i++)
         {
-            string cleanedText = CleanChoiceText(_StoryScript.currentChoices[i].text);
+            string cleanedText = GameLocalization.T(CleanChoiceText(_StoryScript.currentChoices[i].text));
             switch (i)
             {
                 case 0:
@@ -767,7 +769,7 @@ public class ScriptReader : MonoBehaviour
         AudioClip sound = Resources.Load<AudioClip>("Sounds/" + soundName);
         if (sound != null)
         {
-            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position);
+            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position, ResponsiveSettingsMenuLayout.GetSoundVolume());
         }
     }
 
@@ -1037,10 +1039,10 @@ public class ScriptReader : MonoBehaviour
     {
         return stat switch
         {
-            StoryStat.Empathy => "Эмпатия",
-            StoryStat.Rationality => "Рациональность",
-            StoryStat.Aggression => "Агрессия",
-            StoryStat.StarFavor => "Благосклонность звёзд",
+            StoryStat.Empathy => GameLocalization.T("Эмпатия"),
+            StoryStat.Rationality => GameLocalization.T("Рациональность"),
+            StoryStat.Aggression => GameLocalization.T("Агрессия"),
+            StoryStat.StarFavor => GameLocalization.T("Благосклонность звёзд"),
             _ => stat.ToString()
         };
     }
@@ -1132,6 +1134,16 @@ public class ScriptReader : MonoBehaviour
         {
             pauseLayout = pauseMenuRoot.AddComponent<ResponsivePauseMenuLayout>();
         }
+
+        ResponsiveSettingsMenuLayout settingsLayout = pauseMenuRoot != null
+            ? pauseMenuRoot.GetComponent<ResponsiveSettingsMenuLayout>()
+            : null;
+        if (pauseMenuRoot != null && settingsLayout == null)
+        {
+            settingsLayout = pauseMenuRoot.AddComponent<ResponsiveSettingsMenuLayout>();
+        }
+
+        settingsLayout?.Initialize(this);
 
         if (pauseMenuRoot != null)
         {
@@ -1330,9 +1342,10 @@ public class ScriptReader : MonoBehaviour
         }
 
         _isTyping = false;
-        _currentTypingText = savedDialogueText;
-        dialogueBox.text = savedDialogueText;
-        RefreshDialogueWindowSize(savedDialogueText, true);
+        string localizedText = GameLocalization.T(savedDialogueText);
+        _currentTypingText = localizedText;
+        dialogueBox.text = localizedText;
+        RefreshDialogueWindowSize(localizedText, true);
         return true;
     }
 
@@ -1512,10 +1525,10 @@ public class ScriptReader : MonoBehaviour
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine($"Эмпатия: {_empathy}");
-        sb.AppendLine($"Рациональность: {_rationality}");
-        sb.AppendLine($"Агрессия: {_aggression}");
-        sb.Append($"Благосклонность звёзд: {_starFavor}");
+        sb.AppendLine($"{GameLocalization.T("Эмпатия")}: {_empathy}");
+        sb.AppendLine($"{GameLocalization.T("Рациональность")}: {_rationality}");
+        sb.AppendLine($"{GameLocalization.T("Агрессия")}: {_aggression}");
+        sb.Append($"{GameLocalization.T("Благосклонность звёзд")}: {_starFavor}");
         statsText.text = sb.ToString();
     }
 
@@ -1651,7 +1664,7 @@ public class ScriptReader : MonoBehaviour
         if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
         {
             SaveCurrentGameState();
-            SetSaveLoadHint($"Сохранено в слот {slot}.");
+            SetSaveLoadHint(GameLocalization.Format("Сохранено в слот {0}.", slot));
             RefreshSaveLoadMenuVisual();
             return;
         }
@@ -1660,7 +1673,7 @@ public class ScriptReader : MonoBehaviour
         {
             if (!GameSaveSystem.HasSave(slot))
             {
-                SetSaveLoadHint($"Слот {slot} пуст.");
+                SetSaveLoadHint(GameLocalization.Format("Слот {0} пуст.", slot));
                 RefreshSaveLoadMenuVisual();
                 return;
             }
@@ -1678,9 +1691,9 @@ public class ScriptReader : MonoBehaviour
         {
             saveLoadMenuTitleText.text = _saveLoadMenuMode switch
             {
-                SaveLoadMenuMode.Save => "Сохранение",
-                SaveLoadMenuMode.Load => "Загрузка",
-                _ => "Слоты"
+                SaveLoadMenuMode.Save => GameLocalization.T("Сохранение"),
+                SaveLoadMenuMode.Load => GameLocalization.T("Загрузка"),
+                _ => GameLocalization.T("Слоты")
             };
         }
 
@@ -1693,8 +1706,8 @@ public class ScriptReader : MonoBehaviour
 
             int slot = i + 1;
             bool hasSave = GameSaveSystem.HasSave(slot);
-            string suffix = hasSave ? "Занят" : "Пуст";
-            saveLoadSlotTexts[i].text = $"Слот {slot} — {suffix}";
+            string suffix = GameLocalization.T(hasSave ? "Занят" : "Пуст");
+            saveLoadSlotTexts[i].text = GameLocalization.Format("Слот {0} — {1}", slot, suffix);
         }
 
         if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
@@ -1713,8 +1726,32 @@ public class ScriptReader : MonoBehaviour
     {
         if (saveLoadMenuHintText != null)
         {
-            saveLoadMenuHintText.text = text;
+            saveLoadMenuHintText.text = GameLocalization.T(text);
         }
+    }
+
+    private void HandleLanguageChanged()
+    {
+        if (dialogueBox != null)
+        {
+            dialogueBox.text = GameLocalization.T(dialogueBox.text);
+            _currentTypingText = GameLocalization.T(_currentTypingText);
+            RefreshDialogueWindowSize(dialogueBox.text, true);
+        }
+
+        if (nameTag != null)
+        {
+            nameTag.text = GameLocalization.CharacterName(_currentCharacterName);
+        }
+
+        UpdateStatsUI();
+        RefreshSaveLoadMenuVisual();
+        if (_isShowingChoices)
+        {
+            ShowChoices();
+        }
+
+        GameLocalization.ApplyToScene();
     }
 
     private void ConfigureSaveLoadMenuLayout()

@@ -16,6 +16,8 @@ public static class MobileAutoLayoutBootstrapper
 
     private static void ConfigureCurrentSceneCanvases()
     {
+        GameLocalization.ApplyToScene();
+
         CanvasScaler[] scalers = Object.FindObjectsByType<CanvasScaler>(
             FindObjectsInactive.Include,
             FindObjectsSortMode.None);
@@ -80,6 +82,19 @@ public static class MobileAutoLayoutBootstrapper
         }
 
         responsiveLayout.Apply();
+
+        if (HasSettingsButton(safeAreaRoot) && HasMainMenuButtons(safeAreaRoot))
+        {
+            ResponsiveSettingsMenuLayout settingsLayout = safeAreaRoot.GetComponent<ResponsiveSettingsMenuLayout>();
+            if (settingsLayout == null)
+            {
+                settingsLayout = safeAreaRoot.gameObject.AddComponent<ResponsiveSettingsMenuLayout>();
+            }
+
+            settingsLayout.Initialize(null);
+        }
+
+        GameLocalization.ApplyToScene();
     }
 
     private static void ConfigureFullBleedChildren(RectTransform canvasRect)
@@ -250,5 +265,49 @@ public static class MobileAutoLayoutBootstrapper
         }
 
         return false;
+    }
+
+    private static bool HasSettingsButton(RectTransform root)
+    {
+        return FindDescendant(root, "Setting") != null ||
+               FindDescendant(root, "Settings") != null ||
+               FindDescendant(root, "Setings") != null;
+    }
+
+    private static bool HasMainMenuButtons(RectTransform root)
+    {
+        return FindDescendant(root, "Start") != null &&
+               FindDescendant(root, "Load") != null &&
+               FindDescendant(root, "Exit") != null;
+    }
+
+    private static RectTransform FindDescendant(RectTransform root, string name)
+    {
+        if (root == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < root.childCount; i++)
+        {
+            RectTransform child = root.GetChild(i) as RectTransform;
+            if (child == null)
+            {
+                continue;
+            }
+
+            if (child.name == name)
+            {
+                return child;
+            }
+
+            RectTransform nested = FindDescendant(child, name);
+            if (nested != null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 }

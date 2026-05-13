@@ -48,10 +48,17 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private void Start()
     {
+        GameLocalization.LanguageChanged += HandleLanguageChanged;
+        GameLocalization.ApplyToScene();
         // Puzzle UI restarts fresh each time scene is opened.
         _isSolved = false;
         LoadStoryBackground();
         EnterSceneMode();
+    }
+
+    private void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= HandleLanguageChanged;
     }
 
     public void OnCalculatorClicked()
@@ -291,8 +298,13 @@ public class CalculatorClueMiniGame : MonoBehaviour
     {
         if (target != null)
         {
-            target.text = value;
+            target.text = GameLocalization.T(value);
         }
+    }
+
+    private void HandleLanguageChanged()
+    {
+        GameLocalization.ApplyToScene();
     }
 
     private string BuildResultStatusText()
