@@ -5,6 +5,9 @@ using TMPro;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(RectTransform))]
+/// <summary>
+/// Универсально нормализует базовые UI-элементы сцены под разные размеры экранов.
+/// </summary>
 public class UniversalResponsiveUILayout : MonoBehaviour
 {
     private static readonly Dictionary<int, Vector2> BasePhoneScreenSizes = new Dictionary<int, Vector2>();

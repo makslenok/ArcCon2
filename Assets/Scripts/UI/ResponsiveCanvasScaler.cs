@@ -3,6 +3,9 @@ using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(CanvasScaler))]
+/// <summary>
+/// Настраивает CanvasScaler под телефонные, планшетные и альбомные разрешения.
+/// </summary>
 public class ResponsiveCanvasScaler : MonoBehaviour
 {
     [SerializeField] private Vector2 portraitReferenceResolution = new Vector2(1080f, 1920f);

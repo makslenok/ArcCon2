@@ -3,6 +3,9 @@ using UnityEngine.UI;
 using TMPro;
 
 [DisallowMultipleComponent]
+/// <summary>
+/// Раскладывает элементы визуальной новеллы: персонажа, диалоговое окно, имя и варианты выбора.
+/// </summary>
 public class ResponsiveStoryUILayout : MonoBehaviour
 {
     [Header("Device")]

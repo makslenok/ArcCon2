@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+/// <summary>
+/// Запускает новую игру и при необходимости очищает прежнее сохранение.
+/// </summary>
 public class StartGame : MonoBehaviour
 {
     [SerializeField] private bool clearSaveOnNewGame = true;

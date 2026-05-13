@@ -4,6 +4,9 @@ using UnityEngine;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
+/// <summary>
+/// Адаптирует расположение и размеры элементов меню паузы под текущий экран.
+/// </summary>
 public class ResponsivePauseMenuLayout : MonoBehaviour
 {
     [SerializeField] private float panelWidthRatio = 0.78f;

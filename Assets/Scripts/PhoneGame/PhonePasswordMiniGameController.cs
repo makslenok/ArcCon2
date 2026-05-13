@@ -3,6 +3,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+/// <summary>
+/// Управляет новой мини-игрой телефонного пароля и переходом обратно в сюжет после успеха.
+/// </summary>
 public class PhonePasswordMiniGameController : MonoBehaviour
 {
     [Header("Screens")]

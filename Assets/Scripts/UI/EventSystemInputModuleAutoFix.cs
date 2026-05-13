@@ -5,6 +5,9 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 #endif
 
+/// <summary>
+/// Заменяет устаревший StandaloneInputModule на InputSystemUIInputModule для нового Input System.
+/// </summary>
 public class EventSystemInputModuleAutoFix : MonoBehaviour
 {
     private void Awake()

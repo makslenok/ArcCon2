@@ -4,6 +4,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using System.Collections;
 
+/// <summary>
+/// Управляет бонусной мини-игрой с калькулятором, наградой и записью найденной улики.
+/// </summary>
 public class CalculatorClueMiniGame : MonoBehaviour
 {
     [Header("Scene View")]
@@ -35,8 +38,6 @@ public class CalculatorClueMiniGame : MonoBehaviour
     [SerializeField] private bool autoReturnAfterSolve = true;
     [SerializeField] private float autoReturnDelay = 2f;
 
-    private const string MiniGameSolvedKey = "minigame_calculator_clue_solved";
-    private const string MiniGameRewardGivenKey = "minigame_calculator_clue_solved_reward_given";
     private const string JournalCluePrefixKey = "journal_entry_";
     private const string JournalClueUnlockedPrefixKey = "journal_unlocked_";
 
@@ -192,7 +193,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private void OnSolved()
     {
         _isSolved = true;
-        PlayerPrefs.SetInt(MiniGameSolvedKey, 1);
+        PlayerPrefs.SetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameSolvedKey), 1);
         _rewardGrantedThisRun = AddStarFavorRewardOnce();
         _clueUnlockedThisRun = UnlockJournalClueOnce();
         PlayerPrefs.Save();
@@ -213,27 +214,28 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private bool AddStarFavorRewardOnce()
     {
-        if (PlayerPrefs.GetInt(MiniGameRewardGivenKey, 0) == 1)
+        if (PlayerPrefs.GetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameRewardGivenKey), 0) == 1)
         {
             return false;
         }
 
-        int currentStarFavor = PlayerPrefs.GetInt(GameSaveSystem.StarFavorKey, 0);
-        PlayerPrefs.SetInt(GameSaveSystem.StarFavorKey, currentStarFavor + starFavorReward);
-        PlayerPrefs.SetInt(MiniGameRewardGivenKey, 1);
+        string starFavorKey = GetScopedKey(GameSaveSystem.StarFavorKey);
+        int currentStarFavor = PlayerPrefs.GetInt(starFavorKey, 0);
+        PlayerPrefs.SetInt(starFavorKey, currentStarFavor + starFavorReward);
+        PlayerPrefs.SetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameRewardGivenKey), 1);
         return true;
     }
 
     private bool UnlockJournalClueOnce()
     {
-        string unlockedKey = JournalClueUnlockedPrefixKey + journalClueId;
+        string unlockedKey = GetScopedKey(JournalClueUnlockedPrefixKey + journalClueId);
         if (PlayerPrefs.GetInt(unlockedKey, 0) == 1)
         {
             return false;
         }
 
         PlayerPrefs.SetInt(unlockedKey, 1);
-        PlayerPrefs.SetString(JournalCluePrefixKey + journalClueId, journalClueText);
+        PlayerPrefs.SetString(GetScopedKey(JournalCluePrefixKey + journalClueId), journalClueText);
         return true;
     }
 
@@ -244,10 +246,10 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        string backgroundName = PlayerPrefs.GetString(GameSaveSystem.MiniGameLaunchBackgroundKey, string.Empty);
+        string backgroundName = PlayerPrefs.GetString(GetScopedKey(GameSaveSystem.MiniGameLaunchBackgroundKey), string.Empty);
         if (string.IsNullOrWhiteSpace(backgroundName))
         {
-            backgroundName = PlayerPrefs.GetString(GameSaveSystem.SaveBackgroundKey, fallbackBackgroundName);
+            backgroundName = PlayerPrefs.GetString(GetScopedKey(GameSaveSystem.SaveBackgroundKey), fallbackBackgroundName);
         }
 
         Sprite bg = Resources.Load<Sprite>("Background/" + backgroundName);
@@ -305,6 +307,11 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private void HandleLanguageChanged()
     {
         GameLocalization.ApplyToScene();
+    }
+
+    private static string GetScopedKey(string baseKey)
+    {
+        return GameSaveSystem.GetScopedKey(baseKey);
     }
 
     private string BuildResultStatusText()

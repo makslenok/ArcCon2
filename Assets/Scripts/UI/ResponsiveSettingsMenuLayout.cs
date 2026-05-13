@@ -4,6 +4,9 @@ using UnityEngine;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
+/// <summary>
+/// Строит и обновляет адаптивное меню настроек, включая громкость и язык.
+/// </summary>
 public class ResponsiveSettingsMenuLayout : MonoBehaviour
 {
     public const string SoundVolumeKey = "settings_sound_volume";

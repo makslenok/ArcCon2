@@ -2,6 +2,9 @@ using UnityEngine;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(RectTransform))]
+/// <summary>
+/// Прикрепляет UI-элемент к выбранному углу безопасной области экрана.
+/// </summary>
 public class SafeAreaCornerAnchor : MonoBehaviour
 {
     private enum Corner

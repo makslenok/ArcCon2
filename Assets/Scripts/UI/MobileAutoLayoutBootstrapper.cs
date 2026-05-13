@@ -3,6 +3,9 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using System.Collections.Generic;
 
+/// <summary>
+/// Автоматически подготавливает Canvas сцен к мобильной верстке, safe area и адаптивному масштабированию.
+/// </summary>
 public static class MobileAutoLayoutBootstrapper
 {
     private const string SafeAreaRootName = "SafeAreaRoot";

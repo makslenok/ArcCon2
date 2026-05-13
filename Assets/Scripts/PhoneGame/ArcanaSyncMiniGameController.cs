@@ -5,6 +5,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+/// <summary>
+/// Управляет мини-игрой синхронизации арканов: генерацией последовательности, выбором карт и проверкой объектов.
+/// </summary>
 public class ArcanaSyncMiniGameController : MonoBehaviour
 {
     [Header("Scene Flow")]
@@ -69,22 +72,28 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private readonly Dictionary<Graphic, Coroutine> _flashCoroutines = new Dictionary<Graphic, Coroutine>();
     private readonly Dictionary<RectTransform, Coroutine> _shakeCoroutines = new Dictionary<RectTransform, Coroutine>();
 
+    /// <summary>
+    /// Описывает UI-слот карты, которую игрок может выбрать.
+    /// </summary>
     [Serializable]
     private class CardSlot
     {
-        public Button button;
-        public TMP_Text label;
-        public Image icon;
+        public Button button = null;
+        public TMP_Text label = null;
+        public Image icon = null;
     }
 
+    /// <summary>
+    /// Описывает интерактивный объект сканирования на поле мини-игры.
+    /// </summary>
     [Serializable]
     private class ScanObjectSlot
     {
-        public string objectId;
-        public ScanObjectType type;
-        public Button button;
-        public TMP_Text label;
-        public Image icon;
+        public string objectId = string.Empty;
+        public ScanObjectType type = default;
+        public Button button = null;
+        public TMP_Text label = null;
+        public Image icon = null;
     }
 
     private enum ScanObjectType
@@ -96,6 +105,9 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         Tech
     }
 
+    /// <summary>
+    /// Внутреннее описание карты аркана и подходящих типов объектов.
+    /// </summary>
     private class ArcanaCardDefinition
     {
         public string cardId;
@@ -104,6 +116,9 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         public ScanObjectType[] allowedTypes;
     }
 
+    /// <summary>
+    /// Один требуемый шаг последовательности: карта и объект.
+    /// </summary>
     private struct PuzzleStep
     {
         public string cardId;

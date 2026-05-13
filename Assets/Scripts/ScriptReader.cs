@@ -13,6 +13,9 @@ using UnityEngine.UI;
 using UnityEngine.InputSystem;
 #endif
 
+/// <summary>
+/// Управляет проигрыванием Ink-сценария, диалоговым интерфейсом, выборами, сохранениями и переходами между сценами истории.
+/// </summary>
 public class ScriptReader : MonoBehaviour
 {
     [SerializeField] private TextAsset _InkJsonFile;
@@ -1049,18 +1052,18 @@ public class ScriptReader : MonoBehaviour
 
     private void LoadStats()
     {
-        _empathy = PlayerPrefs.GetInt(GameSaveSystem.EmpathyKey, startingEmpathy);
-        _rationality = PlayerPrefs.GetInt(GameSaveSystem.RationalityKey, startingRationality);
-        _aggression = PlayerPrefs.GetInt(GameSaveSystem.AggressionKey, startingAggression);
-        _starFavor = PlayerPrefs.GetInt(GameSaveSystem.StarFavorKey, startingStarFavor);
+        _empathy = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.EmpathyKey), startingEmpathy);
+        _rationality = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.RationalityKey), startingRationality);
+        _aggression = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.AggressionKey), startingAggression);
+        _starFavor = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.StarFavorKey), startingStarFavor);
     }
 
     private void SaveStats()
     {
-        PlayerPrefs.SetInt(GameSaveSystem.EmpathyKey, _empathy);
-        PlayerPrefs.SetInt(GameSaveSystem.RationalityKey, _rationality);
-        PlayerPrefs.SetInt(GameSaveSystem.AggressionKey, _aggression);
-        PlayerPrefs.SetInt(GameSaveSystem.StarFavorKey, _starFavor);
+        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.EmpathyKey), _empathy);
+        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.RationalityKey), _rationality);
+        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.AggressionKey), _aggression);
+        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.StarFavorKey), _starFavor);
         PlayerPrefs.Save();
     }
 

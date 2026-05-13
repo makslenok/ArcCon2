@@ -4,6 +4,9 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+/// <summary>
+/// Управляет экраном телефона, приложением сканирования и отображением карт Таро.
+/// </summary>
 public class PhoneInterfaceController : MonoBehaviour
 {
     [Header("Screens")]
@@ -53,6 +56,9 @@ public class PhoneInterfaceController : MonoBehaviour
         new TarotCardData("Верховная Жрица", "Скрытая информация. Перед действием собери недостающие детали.")
     };
 
+    /// <summary>
+    /// Хранит название и описание одной карты для приложения Таро.
+    /// </summary>
     private struct TarotCardData
     {
         public readonly string Name;
@@ -145,6 +151,7 @@ public class PhoneInterfaceController : MonoBehaviour
     public void RunPreparedScan()
     {
         ApplyScannedBackground();
+        ApplyPreparedScanResult();
         SetCameraHint("Сканирование завершено.");
 
         if (!autoReturnToStoryAfterScan)
@@ -259,7 +266,7 @@ public class PhoneInterfaceController : MonoBehaviour
         text.fontSize = 38f;
         text.alignment = TextAlignmentOptions.Center;
         text.color = Color.white;
-        text.enableWordWrapping = true;
+        text.textWrappingMode = TextWrappingModes.Normal;
         return text;
     }
 
@@ -341,6 +348,24 @@ public class PhoneInterfaceController : MonoBehaviour
 
         // Fallback: keep previous prepared background if second one is not set.
         ApplyPreparedScanBackground();
+    }
+
+    private void ApplyPreparedScanResult()
+    {
+        if (tarotNameText != null)
+        {
+            tarotNameText.text = GameLocalization.T(scanResultTarotName);
+        }
+
+        if (tarotDescriptionText != null)
+        {
+            tarotDescriptionText.text = GameLocalization.T(scanResultTarotDescription);
+        }
+
+        if (tarotCardImage != null && scanResultTarotCardSprite != null)
+        {
+            tarotCardImage.sprite = scanResultTarotCardSprite;
+        }
     }
 
     private void SetCameraHint(string text)

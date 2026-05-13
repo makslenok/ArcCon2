@@ -2,6 +2,9 @@ using UnityEngine;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(RectTransform))]
+/// <summary>
+/// Подгоняет RectTransform под безопасную область экрана с учетом дополнительных отступов.
+/// </summary>
 public class SafeAreaFitter : MonoBehaviour
 {
     [SerializeField] private bool applyLeft = true;

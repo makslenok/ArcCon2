@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Анимирует экран загрузки с вращением карт Таро и опциональным музыкальным сопровождением.
+/// </summary>
 public class TarotLoadingSpinner : MonoBehaviour
 {
     [Header("UI")]

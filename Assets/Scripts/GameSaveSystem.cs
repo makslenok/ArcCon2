@@ -1,5 +1,8 @@
 using UnityEngine;
 
+/// <summary>
+/// Централизует ключи и операции сохранения игрового прогресса через PlayerPrefs.
+/// </summary>
 public static class GameSaveSystem
 {
     public const int SaveSlotCount = 5;
@@ -124,6 +127,7 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(RationalityKey);
         PlayerPrefs.DeleteKey(AggressionKey);
         PlayerPrefs.DeleteKey(StarFavorKey);
+        DeleteScopedStats(DefaultSlot);
 
         // Reset bonus mini-game and first clue progress for a clean new run.
         PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
@@ -152,6 +156,7 @@ public static class GameSaveSystem
             PlayerPrefs.DeleteKey(GetSlotKey(MiniGameLaunchBackgroundKey, slot));
             PlayerPrefs.DeleteKey(GetSlotKey(PhoneButtonVisibleKey, slot));
             PlayerPrefs.DeleteKey(GetSlotKey(PhoneReturnLabelKey, slot));
+            DeleteScopedStats(slot);
         }
 
         PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
@@ -160,6 +165,14 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(JournalClue1EntryKey);
         PlayerPrefs.DeleteKey(ActiveSaveSlotKey);
         PlayerPrefs.Save();
+    }
+
+    private static void DeleteScopedStats(int slot)
+    {
+        PlayerPrefs.DeleteKey(GetSlotKey(EmpathyKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(RationalityKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(AggressionKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(StarFavorKey, slot));
     }
 
     public static string GetScopedKey(string baseKey, int? slot = null)

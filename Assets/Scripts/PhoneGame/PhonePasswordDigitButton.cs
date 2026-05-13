@@ -2,6 +2,9 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
+/// <summary>
+/// Обрабатывает нажатие отдельной цифровой кнопки в новой мини-игре телефонного пароля.
+/// </summary>
 public class PhonePasswordDigitButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler, IPointerClickHandler
 {
     [SerializeField] private PhonePasswordMiniGameController controller;

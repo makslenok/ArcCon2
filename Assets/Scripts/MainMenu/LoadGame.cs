@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
+/// <summary>
+/// Загружает первый доступный слот сохранения из главного меню.
+/// </summary>
 public class LoadGame : MonoBehaviour
 {
     [SerializeField] private string fallbackSceneName = "Game";

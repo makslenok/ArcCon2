@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 
+/// <summary>
+/// Хранит простую двуязычную локализацию и применяет выбранный язык к текстам сцены.
+/// </summary>
 public static class GameLocalization
 {
     public const string LanguageKey = "settings_language";

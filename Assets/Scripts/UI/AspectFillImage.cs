@@ -3,6 +3,9 @@ using UnityEngine.UI;
 
 [DisallowMultipleComponent]
 [RequireComponent(typeof(RectTransform))]
+/// <summary>
+/// Масштабирует UI-изображение так, чтобы оно заполняло родительскую область без пустых полей.
+/// </summary>
 public class AspectFillImage : MonoBehaviour
 {
     private RectTransform _rectTransform;
