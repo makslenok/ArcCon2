@@ -40,6 +40,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private TMP_Text _mainMenuLabel;
     private TMP_Text _russianOptionLabel;
     private TMP_Text _englishOptionLabel;
+    private TMP_Text _germanOptionLabel;
     private Slider _soundSlider;
     private Slider _musicSlider;
     private ScriptReader _reader;
@@ -131,21 +132,29 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private RectTransform CreateSliderRow(string name, string label, out Slider slider, UnityEngine.Events.UnityAction<float> action, out TMP_Text labelText)
     {
         Image image = CreateImage(name, _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
+        image.raycastTarget = false;
         labelText = CreateLabel(label, image.rectTransform, TextAlignmentOptions.MidlineLeft, false);
 
-        GameObject sliderObject = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
+        GameObject sliderObject = new GameObject("Slider", typeof(RectTransform), typeof(Image), typeof(Slider));
         RectTransform sliderRect = sliderObject.GetComponent<RectTransform>();
         sliderRect.SetParent(image.rectTransform, false);
+        Image hitArea = sliderObject.GetComponent<Image>();
+        hitArea.color = new Color(1f, 1f, 1f, 0.01f);
+        hitArea.raycastTarget = true;
 
         Image track = CreateImage("Track", sliderRect, new Color(0.14f, 0.11f, 0.27f, 0.88f));
         RectTransform fillArea = CreateRect("FillArea", sliderRect);
         Image fill = CreateImage("Fill", fillArea, new Color(0.78f, 0.52f, 0.86f, 0.92f));
         RectTransform handleArea = CreateRect("HandleSlideArea", sliderRect);
         Image handle = CreateImage("Handle", handleArea, new Color(0.95f, 0.86f, 1f, 1f));
+        track.raycastTarget = false;
+        fill.raycastTarget = false;
+        handle.raycastTarget = true;
 
         slider = sliderObject.GetComponent<Slider>();
         slider.minValue = 0f;
         slider.maxValue = 1f;
+        slider.interactable = true;
         slider.direction = Slider.Direction.LeftToRight;
         slider.fillRect = fill.rectTransform;
         slider.handleRect = handle.rectTransform;
@@ -174,6 +183,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         panel.gameObject.SetActive(false);
         CreateLanguageOption("RussianOption", TextRussian, panel.rectTransform, GameLocalization.Russian);
         CreateLanguageOption("EnglishOption", "English", panel.rectTransform, GameLocalization.English);
+        CreateLanguageOption("GermanOption", "Deutsch", panel.rectTransform, GameLocalization.German);
         return panel.rectTransform;
     }
 
@@ -188,9 +198,13 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         {
             _russianOptionLabel = optionLabel;
         }
-        else
+        else if (language == GameLocalization.English)
         {
             _englishOptionLabel = optionLabel;
+        }
+        else
+        {
+            _germanOptionLabel = optionLabel;
         }
     }
 
@@ -276,7 +290,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             StretchSliderArea(slider.transform.Find("Track") as RectTransform, Mathf.Clamp(rowHeight * 0.16f, 8f, 18f));
             RectTransform fillArea = slider.transform.Find("FillArea") as RectTransform;
             StretchSliderArea(fillArea, Mathf.Clamp(rowHeight * 0.16f, 8f, 18f));
-            StretchSliderFill(fillArea != null ? fillArea.Find("Fill") as RectTransform : null);
+            ConfigureSliderFill(fillArea != null ? fillArea.Find("Fill") as RectTransform : null);
             StretchSliderArea(slider.transform.Find("HandleSlideArea") as RectTransform, rowHeight * 0.72f);
             ConfigureSliderHandle(slider.handleRect, rowHeight * 0.38f);
         }
@@ -303,8 +317,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             null,
             out Vector2 rowBottomCenter);
 
-        Vector2 panelSize = new Vector2(row.rect.width * 0.5f, rowHeight * 1.82f);
-        Place(_languageDropdownPanel, panelSize, new Vector2(rowBottomCenter.x + row.rect.width * 0.16f, rowBottomCenter.y - panelSize.y * 0.5f - 6f));
+        Vector2 panelSize = new Vector2(row.rect.width * 0.52f, rowHeight * 2.72f);
+        Place(_languageDropdownPanel, panelSize, new Vector2(rowBottomCenter.x + row.rect.width * 0.15f, rowBottomCenter.y - panelSize.y * 0.5f - 6f));
         _languageDropdownPanel.SetAsLastSibling();
         for (int i = 0; i < _languageDropdownPanel.childCount; i++)
         {
@@ -467,9 +481,16 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             _englishOptionLabel.text = "English";
         }
 
+        if (_germanOptionLabel != null)
+        {
+            _germanOptionLabel.text = "Deutsch";
+        }
+
         if (_languageValue != null)
         {
-            _languageValue.text = GameLocalization.IsEnglish ? "English" : TextRussian;
+            _languageValue.text = GameLocalization.IsGerman
+                ? "Deutsch"
+                : GameLocalization.IsEnglish ? "English" : TextRussian;
         }
     }
 
@@ -575,15 +596,13 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         rect.localScale = Vector3.one;
     }
 
-    private static void StretchSliderFill(RectTransform rect)
+    private static void ConfigureSliderFill(RectTransform rect)
     {
         if (rect == null)
         {
             return;
         }
 
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
         rect.localScale = Vector3.one;
@@ -631,8 +650,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
         label.enableAutoSizing = true;
         label.fontSizeMin = title ? 20f : 10f;
-        label.fontSizeMax = Mathf.Max(label.fontSizeMin, height * (title ? 0.72f : 0.46f));
-        label.textWrappingMode = title ? TextWrappingModes.NoWrap : TextWrappingModes.Normal;
+        label.fontSizeMax = Mathf.Max(label.fontSizeMin, height * (title ? 0.72f : 0.42f));
+        label.textWrappingMode = TextWrappingModes.NoWrap;
         label.overflowMode = TextOverflowModes.Ellipsis;
         label.margin = Vector4.zero;
     }

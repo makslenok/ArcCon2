@@ -1737,8 +1737,19 @@ public class ScriptReader : MonoBehaviour
     {
         if (dialogueBox != null)
         {
-            dialogueBox.text = GameLocalization.T(dialogueBox.text);
             _currentTypingText = GameLocalization.T(_currentTypingText);
+            if (_isTyping && _currentTypingCoroutine != null)
+            {
+                StopCoroutine(_currentTypingCoroutine);
+                _currentTypingCoroutine = null;
+                _isTyping = false;
+                dialogueBox.text = _currentTypingText;
+            }
+            else
+            {
+                dialogueBox.text = GameLocalization.T(dialogueBox.text);
+            }
+
             RefreshDialogueWindowSize(dialogueBox.text, true);
         }
 
@@ -1753,8 +1764,6 @@ public class ScriptReader : MonoBehaviour
         {
             ShowChoices();
         }
-
-        GameLocalization.ApplyToScene();
     }
 
     private void ConfigureSaveLoadMenuLayout()

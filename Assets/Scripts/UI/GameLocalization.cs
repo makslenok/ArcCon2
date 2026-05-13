@@ -11,6 +11,7 @@ public static class GameLocalization
     public const string LanguageKey = "settings_language";
     public const string Russian = "ru";
     public const string English = "en";
+    public const string German = "de";
 
     public static event Action LanguageChanged;
 
@@ -298,14 +299,298 @@ public static class GameLocalization
         ["КОНЕЦ ГЛАВЫ 1"] = "END OF CHAPTER 1"
     };
 
+    private static readonly Dictionary<string, string> RuToDe = new Dictionary<string, string>
+    {
+        ["Пауза"] = "Pause",
+        ["ПАУЗА"] = "PAUSE",
+        ["Настройки"] = "Einstellungen",
+        ["Вернуться в игру"] = "Zurück zum Spiel",
+        ["Продолжить игру"] = "Spiel fortsetzen",
+        ["Назад"] = "Zurück",
+        ["Звук"] = "Ton",
+        ["Музыка"] = "Musik",
+        ["Язык"] = "Sprache",
+        ["Главное меню"] = "Hauptmenü",
+        ["Сохранить"] = "Speichern",
+        ["Загрузить"] = "Laden",
+        ["Загрузка"] = "Laden",
+        ["Сохранение"] = "Speichern",
+        ["Слоты"] = "Slots",
+        ["Занят"] = "Belegt",
+        ["Пуст"] = "Leer",
+        ["Закрыть меню"] = "Menü schließen",
+        ["Начать игру"] = "Spiel starten",
+        ["Загрузить игру"] = "Spiel laden",
+        ["Выход"] = "Beenden",
+        ["Сканировать"] = "Scannen",
+        ["Сканирование завершено."] = "Scan abgeschlossen.",
+        ["Нажмите кнопку «Сканировать»."] = "Drücke die Schaltfläche „Scannen“.",
+        ["Отшельник"] = "Der Eremit",
+        ["Звезда"] = "Der Stern",
+        ["Колесница"] = "Der Wagen",
+        ["Башня"] = "Der Turm",
+        ["Верховная Жрица"] = "Die Hohepriesterin",
+        ["Ждать"] = "Warten",
+        ["Продавец"] = "Verkäufer",
+        ["Алиса"] = "Alice",
+        ["Марк"] = "Mark",
+        ["Иван"] = "Ivan",
+        ["Эмпатия"] = "Empathie",
+        ["Рациональность"] = "Rationalität",
+        ["Агрессия"] = "Aggression",
+        ["Благосклонность звёзд"] = "Sternengunst",
+        ["Сохранено в слот {0}."] = "In Slot {0} gespeichert.",
+        ["Слот {0} пуст."] = "Slot {0} ist leer.",
+        ["Слот {0} — {1}"] = "Slot {0} - {1}",
+        ["Выберите слот для сохранения."] = "Wähle einen Slot zum Speichern.",
+        ["Выберите слот для загрузки."] = "Wähle einen Slot zum Laden.",
+        ["Русский"] = "Russisch",
+        ["Пауза, одиночество и поиск смысла. Ответы рядом, но требуют тишины."] = "Pause, Einsamkeit und die Suche nach Sinn. Die Antworten sind nah, aber sie brauchen Stille.",
+        ["Надежда и восстановление. Мягкий, но устойчивый прогресс."] = "Hoffnung und Erholung. Sanfter, aber stetiger Fortschritt.",
+        ["Движение вперед и контроль курса. Важно не потерять фокус."] = "Vorwaertsbewegung und Kontrolle ueber den Kurs. Wichtig ist, den Fokus nicht zu verlieren.",
+        ["Резкий перелом. Старое рушится, чтобы освободить место новому."] = "Ein scharfer Bruch. Das Alte stuerzt ein, um Platz fuer Neues zu schaffen.",
+        ["Скрытая информация. Перед действием собери недостающие детали."] = "Verborgene Informationen. Sammle vor dem Handeln die fehlenden Details.",
+        ["Путь к знанию и уединению. Ответы приходят, когда замедляешься."] = "Ein Weg zu Wissen und Einsamkeit. Antworten kommen, wenn du langsamer wirst.",
+        ["Откройте телефон и завершите сканирование, чтобы продолжить сюжет."] = "Oeffne das Telefon und beende den Scan, um die Handlung fortzusetzen.",
+        ["Глава 1: «Голос из прошлого»"] = "Kapitel 1: \"Eine Stimme aus der Vergangenheit\"",
+        ["Антикварная лавка «Хронос», 14:30 субботы."] = "Antiquitaetenladen \"Chronos\", Samstag, 14:30 Uhr.",
+        ["В лавке полумрак, запах дерева, воска и забытого времени."] = "Im Laden herrscht Halbdunkel, es riecht nach Holz, Wachs und vergessener Zeit.",
+        ["Ничего подходящего... Как назло."] = "Nichts Passendes... natuerlich.",
+        ["Ищешь что-то конкретное, сынок? Или ищешь, чтобы нашло тебя?"] = "Suchst du etwas Bestimmtes, Junge? Oder suchst du etwas, das dich finden soll?",
+        ["Да мне бы коннектор для материнки. Старая модель, уже не выпускают."] = "Ich brauche einen Mainboard-Stecker. Ein altes Modell, wird nicht mehr hergestellt.",
+        ["Коннекторы для тех, кто знает, куда идти."] = "Stecker sind fuer Leute, die wissen, wohin sie gehen.",
+        ["А вот это... для тех, кто не знает, но чувствует, что пора."] = "Aber das hier... ist fuer die, die es nicht wissen, aber fuehlen, dass es Zeit ist.",
+        ["На отдельной полке лежит потёртый смартфон. На чёрном корпусе странно мерцают блики."] = "Auf einem eigenen Regal liegt ein abgenutztes Smartphone. Auf dem schwarzen Gehaeuse flimmern seltsame Reflexe.",
+        ["Не включается. Но ты не спеши."] = "Es laesst sich nicht einschalten. Aber beeil dich nicht.",
+        ["Он будто... живой."] = "Es wirkt fast... lebendig.",
+        ["Он будто... живой. Сколько за него?"] = "Es wirkt fast... lebendig. Wie viel kostet es?",
+        ["Он твой. Бери. Деньги не главное."] = "Es gehoert dir. Nimm es. Geld ist nicht das Wichtigste.",
+        ["Он ждал того, кто услышит его дыхание."] = "Es hat auf jemanden gewartet, der seinen Atem hoeren kann.",
+        ["Редкая модель. Проверю разъёмы."] = "Seltenes Modell. Ich pruefe die Anschluesse.",
+        ["Редкая модель. Интересно, подойдут ли современные кабели. Сколько?"] = "Seltenes Modell. Ob moderne Kabel passen? Wie viel?",
+        ["Кабели подойдут. Но дело не в кабелях."] = "Die Kabel werden passen. Aber darum geht es nicht.",
+        ["Двести рублей, и он твой."] = "Zweihundert Rubel, und es gehoert dir.",
+        ["Хлам. На запчасти пойдёт."] = "Schrott. Taugt fuer Ersatzteile.",
+        ["Хлам. Но за символическую цену возьму на запчасти."] = "Schrott. Aber fuer einen symbolischen Preis nehme ich es fuer Ersatzteile.",
+        ["С этой вещью нужно обращаться уважительно..."] = "Mit diesem Ding muss man respektvoll umgehen...",
+        ["Ладно, бери."] = "Gut, nimm es.",
+        ["Марк убирает телефон в рюкзак и уже у двери слышит голос Аркадия."] = "Mark steckt das Telefon in den Rucksack und hoert an der Tuer Arkadijs Stimme.",
+        ["Когда проснётся — не пугайся."] = "Wenn es aufwacht, erschrick nicht.",
+        ["И не вздумай удалять. Он сам решает, оставаться или нет."] = "Und denk nicht daran, es zu loeschen. Es entscheidet selbst, ob es bleibt.",
+        ["Чего?.."] = "Was?..",
+        ["Старик уже склонился над другой сломанной вещью."] = "Der alte Mann beugt sich schon ueber ein anderes kaputtes Ding.",
+        ["Ладно, проверю ещё витрину..."] = "Gut, ich sehe mir noch die Vitrine an...",
+        ["Осмотреть механический калькулятор на витрине (бонус)"] = "Den mechanischen Rechner in der Vitrine ansehen (Bonus)",
+        ["Хм вроде калькулятор как калькулятор, но что это за табличка на нём"] = "Hm, sieht aus wie ein normaler Rechner, aber was ist das fuer ein Schild daran?",
+        ["Табличка: «15.08.1987 — дата основания лавки»."] = "Schild: \"15.08.1987 - Gruendungsdatum des Ladens.\"",
+        ["Подпись: Введи меня в нужном объекте и откроется частичка тайны"] = "Inschrift: Gib mich in das richtige Objekt ein, und ein Teil des Geheimnisses oeffnet sich.",
+        ["Хм какой-то чек и записка? Ладно разберусь с этим дома"] = "Hm, irgendein Beleg und eine Notiz? Gut, ich sehe mir das zu Hause an.",
+        ["Не тратить время и сразу уйти домой"] = "Keine Zeit verlieren und direkt nach Hause gehen",
+        ["Сцена 2. Комната Марка, утро воскресенья."] = "Szene 2. Marks Zimmer, Sonntagmorgen.",
+        ["Техника, книги, паяльник, пустые банки, полосы света от дешёвых жалюзи."] = "Technik, Buecher, ein Loetkolben, leere Dosen und Lichtstreifen von billigen Jalousien.",
+        ["Десять утра. Воскресенье. Я должен спать."] = "Zehn Uhr morgens. Sonntag. Ich sollte schlafen.",
+        ["Но мозг как проклятый процессор — загрузился и не выключается."] = "Aber mein Gehirn ist wie ein verfluchter Prozessor: hochgefahren und weigert sich, auszugehen.",
+        ["Он замечает телефон из лавки и пытается включить."] = "Er bemerkt das Telefon aus dem Laden und versucht, es einzuschalten.",
+        ["Вчерашний трофей... Триста рублей за кирпич."] = "Die gestrige Trophaee... Dreihundert Rubel fuer einen Ziegelstein.",
+        ["Телефон не реагирует. Марк ставит его на зарядку. Через время — 45% батареи."] = "Das Telefon reagiert nicht. Mark steckt es ans Ladegeraet. Spaeter: 45% Akku.",
+        ["Ну что, приветствуем в мире живых."] = "Na dann, willkommen zurueck in der Welt der Lebenden.",
+        ["Долгая загрузка. На экране не Android-логотип, а узор: платы, звёзды, масти и глаз."] = "Langer Startvorgang. Auf dem Bildschirm erscheint kein Android-Logo, sondern ein Muster: Platinen, Sterne, Kartenfarben und ein Auge.",
+        ["Кастомная прошивка? Кто-то очень постарался."] = "Custom-Firmware? Da hat sich jemand sehr viel Muehe gegeben.",
+        ["Главный экран пуст, затем жестом появляется одна иконка: «Arcana Connection»."] = "Der Startbildschirm ist leer, dann erscheint durch eine Geste ein einziges Symbol: \"Arcana Connection\".",
+        ["Оккультный хлам. Ладно, посмотрим."] = "Okkulter Schrott. Gut, sehen wir es uns an.",
+        ["Сцена 3. Первый расклад."] = "Szene 3. Die erste Legung.",
+        ["Камера приложения активна. Марк наводит её на конспект «ТФКП. Семестр 4»."] = "Die Kamera der App ist aktiv. Mark richtet sie auf seine Notizen: \"Komplexe Analysis. Semester 4\".",
+        ["На экране появляется кнопка открытия телефона. Чтобы продолжить, нужно открыть приложение и нажать «Сканировать»."] = "Auf dem Bildschirm erscheint eine Telefontaste. Um fortzufahren, muss man die App oeffnen und \"Scannen\" druecken.",
+        ["После анимации анализа появляется карта: Отшельник."] = "Nach der Analyseanimation erscheint eine Karte: Der Eremit.",
+        ["Мрачноватый дедушка. И что это значит?"] = "Ein ziemlich duesterer alter Mann. Und was soll das bedeuten?",
+        ["Под картой текст: «...Связь установлена. Объект привязан: Алиса С.»"] = "Text unter der Karte: \"...Verbindung hergestellt. Objekt gebunden: Alice S.\"",
+        ["Алиса С.?.. Это баг? Шутка?"] = "Alice S.?.. Ist das ein Fehler? Ein Witz?",
+        ["Приложение не отвечает и через минуту само возвращает режим камеры."] = "Die App reagiert nicht und kehrt nach einer Minute von selbst in den Kameramodus zurueck.",
+        ["«Интересно, кто она...»"] = "\"Ich frage mich, wer sie ist...\"",
+        ["Бред, конечно... Но мне любопытно."] = "Unsinn, natuerlich... Aber ich bin neugierig.",
+        ["«Нужно собрать данные»"] = "\"Ich muss Daten sammeln\"",
+        ["Объект привязан — значит, есть система и база."] = "Objekt gebunden bedeutet: Es gibt ein System und eine Datenbank.",
+        ["Нужно проверить факты."] = "Ich muss die Fakten pruefen.",
+        ["«Удалю это приложение завтра»"] = "\"Morgen loesche ich diese App\"",
+        ["Я не собираюсь участвовать в чужом розыгрыше."] = "Ich werde nicht an einem fremden Streich teilnehmen.",
+        ["Сцена 4. Университет. Библиотека, понедельник, 11:20."] = "Szene 4. Universitaet. Bibliothek, Montag, 11:20 Uhr.",
+        ["Потолки с лепниной, огромные дубовые стеллажи и витражные окна, через которые льётся цветной свет."] = "Stuckdecken, riesige Eichenregale und Buntglasfenster, durch die farbiges Licht faellt.",
+        ["Запах старой бумаги, мела и кофе. Тишина, только шелест страниц и редкие шаги."] = "Der Geruch von altem Papier, Kreide und Kaffee. Stille, nur das Rascheln von Seiten und vereinzelte Schritte.",
+        ["Марк сидит у окна, пытается штудировать конспект по ТФКП, но мысли разбегаются."] = "Mark sitzt am Fenster und versucht, komplexe Analysis zu lernen, doch seine Gedanken schweifen ab.",
+        ["(про себя) Ряд Лорана... вычеты... Алиса С.... Ряд Лорана... Алиса С...."] = "(zu sich) Laurent-Reihe... Residuen... Alice S.... Laurent-Reihe... Alice S....",
+        ["(про себя) Чёрт, я не могу думать о формулах. Всё это имя крутится в голове."] = "(zu sich) Verdammt, ich kann nicht an Formeln denken. Dieser Name kreist staendig in meinem Kopf.",
+        ["(про себя) Интересно, она красивая? Глупо, конечно. Но... вдруг это действительно судьба?"] = "(zu sich) Ob sie huebsch ist? Dumm, klar. Aber... was, wenn das wirklich Schicksal ist?",
+        ["(про себя) Бред. Я программист, а не герой любовного романа."] = "(zu sich) Unsinn. Ich bin Programmierer, kein Held aus einem Liebesroman.",
+        ["(про себя) Преобразование Лапласа... Алиса С.... Преобразование Лапласа... Алиса С...."] = "(zu sich) Laplace-Transformation... Alice S.... Laplace-Transformation... Alice S....",
+        ["(про себя) Не могу сосредоточиться. Нужно найти эту Алису и задать ей вопросы."] = "(zu sich) Ich kann mich nicht konzentrieren. Ich muss diese Alice finden und ihr Fragen stellen.",
+        ["(про себя) Если у неё тоже есть приложение, это не случайно."] = "(zu sich) Wenn sie die App auch hat, ist das kein Zufall.",
+        ["(про себя) Возможно, это часть эксперимента. Или тестирование новой соцсети."] = "(zu sich) Vielleicht ist das Teil eines Experiments. Oder ein Test fuer ein neues soziales Netzwerk.",
+        ["(про себя) Я найду эту девчонку и спрошу, какого чёрта она втянула меня в эту игру."] = "(zu sich) Ich finde dieses Maedchen und frage, warum zum Teufel sie mich in dieses Spiel hineingezogen hat.",
+        ["(про себя) Если она не при чём, значит есть тот, кто это сделал. И я выясню кто."] = "(zu sich) Wenn sie nichts damit zu tun hat, gibt es jemanden, der es getan hat. Und ich finde heraus, wer.",
+        ["Марк откладывает тетрадь и достаёт телефон. Иконка приложения снова смотрит механическим глазом."] = "Mark legt das Heft weg und holt sein Telefon heraus. Das App-Symbol starrt ihn wieder mit mechanischem Auge an.",
+        ["В дальнем конце зала, у стеллажа с искусствоведческой литературой, стоит девушка."] = "Am anderen Ende des Saals, bei den Regalen mit Kunstgeschichte, steht ein Maedchen.",
+        ["Длинная юбка, чёрный свитер, тёмные волосы в небрежном пучке. В руках стопка книг по Таро и архетипам."] = "Langer Rock, schwarzer Pullover, dunkles Haar in einem lockeren Knoten. In den Armen ein Stapel Buecher ueber Tarot und Archetypen.",
+        ["На столе рядом с ней бархатный мешочек, из которого выглядывает уголок карты «Колесница»."] = "Auf dem Tisch neben ihr liegt ein Samtbeutel, aus dem die Ecke der Karte \"Der Wagen\" hervorschaut.",
+        ["Алиса... С.?"] = "Alice... S.?",
+        ["К девушке подходит Софья и слишком громко для библиотеки бросает:"] = "Sofja tritt zu dem Maedchen und sagt viel zu laut fuer die Bibliothek:",
+        ["«Брось эти карты, Лиска! Твои фантазии тебя погубят. Сколько можно?»"] = "\"Lass diese Karten, Liska! Deine Fantasien werden dich ruinieren. Wie lange noch?\"",
+        ["Алиса поднимает голову и спокойно отвечает: «Это не фантазии. Это знаки»."] = "Alice hebt den Kopf und antwortet ruhig: \"Das sind keine Fantasien. Das sind Zeichen.\"",
+        ["Софья усмехается: «Твой отец тоже верил в знаки, и где он теперь?»"] = "Sofja grinst: \"Dein Vater hat auch an Zeichen geglaubt, und wo ist er jetzt?\"",
+        ["Алиса бледнеет и отворачивается к книгам."] = "Alice wird blass und wendet sich wieder den Buechern zu.",
+        ["Марк машинально открывает приложение, наводит камеру на Алису и нажимает «Сканировать»."] = "Mark oeffnet automatisch die App, richtet die Kamera auf Alice und drueckt \"Scannen\".",
+        ["Анимация, строки кода, символы. Через паузу появляется карта «Колесница»."] = "Animation, Codezeilen, Symbole. Nach einer Pause erscheint die Karte \"Der Wagen\".",
+        ["Текст под картой: «Время действовать. Прояви инициативу. Судоходный канал, 17:00»."] = "Text unter der Karte: \"Zeit zu handeln. Ergreife die Initiative. Schiffskanal, 17:00 Uhr.\"",
+        ["Марк медленно встаёт и подходит к её столу."] = "Mark steht langsam auf und geht zu ihrem Tisch.",
+        ["Подойти мягко и спокойно"] = "Sanft und ruhig herantreten",
+        ["Подойти с вопросом и фактами"] = "Mit Fragen und Fakten herantreten",
+        ["Подойти жёстко и напрямую"] = "Hart und direkt herantreten",
+        ["Извините... я не подслушивал, но кажется, мы кое-что общее ищем. Ты ведь Алиса?"] = "Entschuldige... ich habe nicht gelauscht, aber ich glaube, wir suchen etwas Gemeinsames. Du bist Alice, oder?",
+        ["Да. А ты... откуда ты знаешь моё имя?"] = "Ja. Und du... woher kennst du meinen Namen?",
+        ["Меня зовут Марк. У меня на телефоне приложение, оно показало твоё имя и карту «Колесница»."] = "Ich heisse Mark. Auf meinem Telefon ist eine App, sie hat deinen Namen und die Karte \"Der Wagen\" gezeigt.",
+        ["Потом выдало «Судоходный канал, 17:00». Я ничего не понимаю, но решил подойти."] = "Dann kam \"Schiffskanal, 17:00 Uhr\". Ich verstehe nichts davon, aber ich wollte dich ansprechen.",
+        ["Покажи приложение."] = "Zeig mir die App.",
+        ["Марк протягивает телефон. Алиса смотрит на экран: «Отшельник» и «Колесница», соединённые стрелкой."] = "Mark reicht ihr das Telefon. Alice sieht auf den Bildschirm: \"Der Eremit\" und \"Der Wagen\", verbunden durch einen Pfeil.",
+        ["У меня тоже есть это приложение. Появилось три дня назад само."] = "Ich habe diese App auch. Sie ist vor drei Tagen von selbst erschienen.",
+        ["И оно связало меня с кем-то. Видимо, с тобой."] = "Und sie hat mich mit jemandem verbunden. Offenbar mit dir.",
+        ["Ты получил «Отшельника», когда сканировал что-то учебное?"] = "Hast du \"Der Eremit\" bekommen, als du etwas zum Lernen gescannt hast?",
+        ["Да... конспект по матанализу. Откуда ты знаешь?"] = "Ja... meine Analysis-Notizen. Woher weisst du das?",
+        ["Потому что я получила уведомление: «Ключ найден. Ожидайте инициативы»."] = "Weil ich eine Benachrichtigung bekommen habe: \"Schluessel gefunden. Initiative abwarten.\"",
+        ["Я не думала, что инициатива будет от программиста."] = "Ich dachte nicht, dass die Initiative von einem Programmierer kommt.",
+        ["Не верю в мистику, но это слишком конкретно, чтобы игнорировать."] = "Ich glaube nicht an Mystik, aber das ist zu konkret, um es zu ignorieren.",
+        ["Тогда придёшь на канал?"] = "Dann kommst du zum Kanal?",
+        ["Да. Приду."] = "Ja. Ich komme.",
+        ["До встречи, Марк."] = "Bis dann, Mark.",
+        ["Алиса? Меня зовут Марк. Приложение на телефоне выдало ваше имя и карту «Колесница»."] = "Alice? Ich heisse Mark. Die App auf meinem Telefon hat Ihren Namen und die Karte \"Der Wagen\" ausgegeben.",
+        ["Можете объяснить, что это значит?"] = "Koennen Sie erklaeren, was das bedeutet?",
+        ["Откуда у вас моё имя?"] = "Woher kennen Sie meinen Namen?",
+        ["Я сканировал конспект, получил «Отшельника» и текст: «Объект привязан: Алиса С.»"] = "Ich habe meine Notizen gescannt, bekam \"Der Eremit\" und den Text: \"Objekt gebunden: Alice S.\"",
+        ["Потом увидел вас, просканировал, и получил координаты встречи. Я программист, мне нужны факты."] = "Dann sah ich Sie, scannte Sie und bekam Treffpunktdaten. Ich bin Programmierer, ich brauche Fakten.",
+        ["Алиса внимательно смотрит на него, затем показывает свой телефон с тем же приложением."] = "Alice sieht ihn aufmerksam an und zeigt dann ihr Telefon mit derselben App.",
+        ["Я не скачивала его. И, похоже, оно связало меня с вами."] = "Ich habe sie nicht heruntergeladen. Und offenbar hat sie mich mit Ihnen verbunden.",
+        ["Это может быть экспериментальным ПО. Нужно анализировать трафик и структуру данных."] = "Das koennte experimentelle Software sein. Wir muessen Traffic und Datenstruktur analysieren.",
+        ["Нет. Это всё, что осталось от моего отца. Я не позволю ломать его работу."] = "Nein. Das ist alles, was mir von meinem Vater geblieben ist. Ich lasse nicht zu, dass jemand seine Arbeit zerstoert.",
+        ["Он программист?"] = "Ist er Programmierer?",
+        ["Да. И он пропал полгода назад."] = "Ja. Und er ist vor einem halben Jahr verschwunden.",
+        ["Если хотите помочь, приходите сегодня на Судоходный канал в 17:00."] = "Wenn Sie helfen wollen, kommen Sie heute um 17:00 Uhr zum Schiffskanal.",
+        ["Если нет, удалите приложение и забудьте меня."] = "Wenn nicht, loeschen Sie die App und vergessen Sie mich.",
+        ["Я приду. Мне нужны данные."] = "Ich komme. Ich brauche Daten.",
+        ["Алиса С.? Что это за игра и почему я в неё втянут? У тебя пять секунд, чтобы объяснить."] = "Alice S.? Was ist das fuer ein Spiel, und warum bin ich da hineingezogen? Du hast fuenf Sekunden, um es zu erklaeren.",
+        ["Во-первых, сядь. Во-вторых, не дави на меня."] = "Erstens: Setz dich. Zweitens: Setz mich nicht unter Druck.",
+        ["Марк нехотя садится, но продолжает смотреть в упор."] = "Mark setzt sich widerwillig, starrt sie aber weiter direkt an.",
+        ["Объясняй."] = "Erklaer es.",
+        ["Я ничего не знаю о твоём приложении. У меня своё, и оно появилось три дня назад само."] = "Ich weiss nichts ueber deine App. Ich habe meine eigene, und sie ist vor drei Tagen von selbst erschienen.",
+        ["Я получила только уведомление: «Ключ найден». Всё."] = "Ich bekam nur eine Benachrichtigung: \"Schluessel gefunden.\" Das ist alles.",
+        ["Но приложение привязало меня к твоему имени."] = "Aber die App hat mich an deinen Namen gebunden.",
+        ["Возможно. Но это не я его создала."] = "Moeglich. Aber ich habe sie nicht erstellt.",
+        ["Мой отец был программистом и пропал полгода назад."] = "Mein Vater war Programmierer und ist vor einem halben Jahr verschwunden.",
+        ["Хочешь разобраться — приходи на Судоходный канал в 17:00."] = "Wenn du Antworten willst, komm um 17:00 Uhr zum Schiffskanal.",
+        ["Не хочешь — удаляй приложение и забудь меня."] = "Wenn nicht, loesch die App und vergiss mich.",
+        ["Ладно. Приду. Но если это ловушка — я это быстро выясню."] = "Gut. Ich komme. Aber wenn das eine Falle ist, finde ich es schnell heraus.",
+        ["Я уже пожалела, что согласилась на эту встречу."] = "Ich bereue schon, dass ich diesem Treffen zugestimmt habe.",
+        ["Сцена 5. Подготовка и размышления, 16:30."] = "Szene 5. Vorbereitung und Gedanken, 16:30 Uhr.",
+        ["Марк нервно ходит по комнате. На ноутбуке поиск по Виктору С. — результатов нет."] = "Mark geht nervoes im Zimmer auf und ab. Die Suche nach Viktor S. auf dem Laptop bringt keine Ergebnisse.",
+        ["Телефон рядом: «Отшельник» и «Колесница», соединённые стрелкой."] = "Das Telefon daneben zeigt \"Der Eremit\" und \"Der Wagen\", verbunden durch einen Pfeil.",
+        ["Подпись на экране: «Уровень намерения: сформирован. Благосклонность звёзд: переменная»."] = "Text auf dem Bildschirm: \"Absichtsstufe: gebildet. Sternengunst: variabel.\"",
+        ["Идиот. Встреча с незнакомкой по приказу странного приложения."] = "Idiot. Ein Treffen mit einer Fremden auf Befehl einer seltsamen App.",
+        ["Классический сценарий для криминальной хроники."] = "Klassisches Szenario fuer die Kriminalchronik.",
+        ["Но... она выглядела искренней. И ей правда нужна помощь."] = "Aber... sie wirkte ehrlich. Und sie braucht wirklich Hilfe.",
+        ["Я не могу просто уйти."] = "Ich kann nicht einfach weggehen.",
+        ["Идти на встречу из-за аномального ПО не научно."] = "Wegen anomaler Software zu einem Treffen zu gehen, ist nicht wissenschaftlich.",
+        ["Но другого источника информации нет."] = "Aber es gibt keine andere Informationsquelle.",
+        ["Если приложение связано с её отцом, это ценные данные."] = "Wenn die App mit ihrem Vater verbunden ist, sind das wertvolle Daten.",
+        ["Значит, нужно идти и собирать факты."] = "Also muss ich hingehen und Fakten sammeln.",
+        ["Возможно, меня водят за нос."] = "Vielleicht fuehrt mich jemand an der Nase herum.",
+        ["Но если это ловушка, я выведу всё на чистую воду."] = "Aber wenn es eine Falle ist, bringe ich alles ans Licht.",
+        ["Пойду, но буду начеку."] = "Ich gehe, aber ich bleibe wachsam.",
+        ["Марк открывает ящик комода в поисках куртки и находит старую фотографию."] = "Mark oeffnet eine Kommodenschublade auf der Suche nach einer Jacke und findet ein altes Foto.",
+        ["На ней он в детстве вместе с отцом собирает плюшевого робота."] = "Darauf baut er als Kind zusammen mit seinem Vater einen Plueschroboter.",
+        ["Пап... Что бы ты сказал сейчас?"] = "Papa... Was wuerdest du jetzt sagen?",
+        ["Марк вспоминает, как отец спорил о голографической Вселенной и о том, что код и символы могут описывать одно и то же."] = "Mark erinnert sich, wie sein Vater ueber das holografische Universum stritt und darueber, dass Code und Symbole dasselbe beschreiben koennen.",
+        ["Ладно. Один раз можно сойти с ума. Научный эксперимент."] = "Gut. Einmal darf man verrueckt werden. Wissenschaftliches Experiment.",
+        ["Сцена 6. Судоходный канал, 17:00."] = "Szene 6. Schiffskanal, 17:00 Uhr.",
+        ["Заброшенный промышленный район: чёрная вода, ржавые краны, граффити на бетонных стенах."] = "Verlassenes Industriegebiet: schwarzes Wasser, rostige Kraene, Graffiti auf Betonwaenden.",
+        ["Закат окрашивает небо в кроваво-золотой цвет, с воды тянет холодным ветром."] = "Der Sonnenuntergang faerbt den Himmel blutgolden, vom Wasser weht ein kalter Wind.",
+        ["Алиса стоит у перил в тёмном пальто, выглядит уставшей, но собранной."] = "Alice steht in einem dunklen Mantel am Gelaender, muede, aber gefasst.",
+        ["Я пришёл."] = "Ich bin gekommen.",
+        ["Я вижу. Спасибо."] = "Ich sehe es. Danke.",
+        ["Давай с начала. Что это за приложение и когда оно появилось?"] = "Fangen wir von vorn an. Was ist das fuer eine App, und wann ist sie erschienen?",
+        ["Три дня назад. Я делала расклад на отца, и телефон завибрировал."] = "Vor drei Tagen. Ich legte Karten fuer meinen Vater, und das Telefon vibrierte.",
+        ["Появилась эта иконка. Я её не устанавливала."] = "Dieses Symbol erschien. Ich habe es nicht installiert.",
+        ["Отец пропал?"] = "Dein Vater ist verschwunden?",
+        ["Полгода назад. Ушёл утром на работу и не вернулся."] = "Vor einem halben Jahr. Er ging morgens zur Arbeit und kam nicht zurueck.",
+        ["Он был программистом. Увлекался Таро, символами и теорией паттернов."] = "Er war Programmierer. Er interessierte sich fuer Tarot, Symbole und Mustertheorie.",
+        ["Говорил, что магия и код — это один принцип, только на разных языках."] = "Er sagte, Magie und Code seien dasselbe Prinzip, nur in verschiedenen Sprachen.",
+        ["Ты думаешь, приложение связано с ним?"] = "Glaubst du, die App haengt mit ihm zusammen?",
+        ["В день появления приложения я получила одно сообщение: «Извини»."] = "Am Tag, als die App erschien, bekam ich eine einzige Nachricht: \"Verzeih mir.\"",
+        ["Поддержать Алису"] = "Alice unterstuetzen",
+        ["Держаться фактов"] = "Bei den Fakten bleiben",
+        ["Давить и подозревать"] = "Druck machen und misstrauisch bleiben",
+        ["Должно быть, тебе очень тяжело. Я не обещаю чудес, но хочу помочь."] = "Das muss sehr schwer fuer dich sein. Ich verspreche keine Wunder, aber ich will helfen.",
+        ["Давай разбираться вместе. Честно."] = "Lass es uns gemeinsam herausfinden. Ehrlich.",
+        ["Ты правда хочешь помочь? Даже почти не зная меня?"] = "Du willst wirklich helfen? Obwohl du mich kaum kennst?",
+        ["Я вижу, что ты не сдалась. Этого достаточно, чтобы не проходить мимо."] = "Ich sehe, dass du nicht aufgegeben hast. Das reicht, um nicht vorbeizugehen.",
+        ["Алиса вытирает глаза рукавом и протягивает руку. Марк жмёт её."] = "Alice wischt sich mit dem Aermel die Augen und streckt die Hand aus. Mark drueckt sie.",
+        ["Спасибо. Я уже почти никому не верю. Но тебе попробую."] = "Danke. Ich vertraue fast niemandem mehr. Aber bei dir versuche ich es.",
+        ["Есть цепочка: приложение, твой отец, исчезновение."] = "Es gibt eine Kette: die App, dein Vater, das Verschwinden.",
+        ["Нужны данные: документы, фото, его записи. Где это может быть?"] = "Wir brauchen Daten: Dokumente, Fotos, seine Notizen. Wo koennte das sein?",
+        ["Дома. У него был кабинет с кодовым замком. Я не решалась вскрывать."] = "Zu Hause. Er hatte ein Arbeitszimmer mit Codeschloss. Ich habe mich nie getraut, es zu oeffnen.",
+        ["Отлично. Это уже конкретика."] = "Gut. Das ist schon konkret.",
+        ["Можем попробовать открыть кабинет с помощью подсказок приложения."] = "Wir koennen versuchen, das Arbeitszimmer mit den Hinweisen der App zu oeffnen.",
+        ["Хорошо. Но без разрушений и самодеятельности."] = "Gut. Aber ohne Zerstoerung und ohne Alleingaenge.",
+        ["Я программист, а не взломщик. Действуем аккуратно."] = "Ich bin Programmierer, kein Einbrecher. Wir gehen vorsichtig vor.",
+        ["А если это ловушка? Кто-то мог использовать имя твоего отца."] = "Und wenn es eine Falle ist? Jemand koennte den Namen deines Vaters benutzt haben.",
+        ["Или он сам исчез не случайно. Такой вариант ты рассматривала?"] = "Oder sein Verschwinden war kein Zufall. Hast du diese Moeglichkeit bedacht?",
+        ["Каждый день. Но это всё, что у меня осталось."] = "Jeden Tag. Aber das ist alles, was mir geblieben ist.",
+        ["Если не хочешь помогать, не помогай. Но не обесценивай это."] = "Wenn du nicht helfen willst, dann hilf nicht. Aber entwerte es nicht.",
+        ["Я не обесцениваю. Я за осторожность."] = "Ich entwerte es nicht. Ich bin fuer Vorsicht.",
+        ["Тогда идём к тебе, смотрим кабинет и проверяем факты."] = "Dann gehen wir zu dir, sehen uns das Arbeitszimmer an und pruefen die Fakten.",
+        ["Договорились. Но без лишнего давления."] = "Einverstanden. Aber ohne unnoetigen Druck.",
+        ["Из-за угла появляется Иван в спортивной куртке, с банкой колы."] = "Um die Ecke erscheint Ivan in einer Sportjacke, mit einer Dose Cola.",
+        ["Марк! Я тебя ищу. Ты что, на свидание тут?"] = "Mark! Ich suche dich. Bist du hier auf einem Date?",
+        ["Иван, прекрати. Это Алиса. Мы решаем личную проблему."] = "Ivan, hoer auf. Das ist Alice. Wir klaeren ein persoenliches Problem.",
+        ["Объяснить по-человечески"] = "Es menschlich erklaeren",
+        ["Изложить сухо и по делу"] = "Trocken und sachlich erklaeren",
+        ["Оттолкнуть Ивана"] = "Ivan wegstossen",
+        ["Иван, у Алисы пропал отец. И это связано с приложением на телефоне."] = "Ivan, Alices Vater ist verschwunden. Und es haengt mit einer App auf dem Telefon zusammen.",
+        ["Извини, что не сказал раньше, не хотел тебя втягивать."] = "Tut mir leid, dass ich es nicht frueher gesagt habe. Ich wollte dich nicht hineinziehen.",
+        ["Пропал? Понял."] = "Verschwunden? Verstanden.",
+        ["Я не лезу, но если нужна помощь, звони."] = "Ich mische mich nicht ein, aber wenn du Hilfe brauchst, ruf an.",
+        ["И ты сам будь осторожнее."] = "Und sei selbst vorsichtiger.",
+        ["Полевой эксперимент: аномальное ПО, общий объект и исчезновение её отца."] = "Feldexperiment: anomale Software, ein gemeinsames Objekt und das Verschwinden ihres Vaters.",
+        ["Мы собираем данные и проверяем гипотезы."] = "Wir sammeln Daten und pruefen Hypothesen.",
+        ["Как обычно: ты и твои данные."] = "Wie immer: du und deine Daten.",
+        ["Ладно, не мешаю. Если накопаете что-то полезное, скинь."] = "Gut, ich stoere nicht. Wenn ihr etwas Nuetzliches findet, schick es mir.",
+        ["Не твоё дело, Ваня. Уходи."] = "Das geht dich nichts an, Wanja. Geh.",
+        ["Как знаешь. Я просто хотел убедиться, что ты жив."] = "Wie du meinst. Ich wollte nur sicher sein, dass du lebst.",
+        ["Сцена 7. Финальная синхронизация."] = "Szene 7. Finale Synchronisierung.",
+        ["Алиса и Марк остаются одни. Телефоны одновременно вибрируют."] = "Alice und Mark bleiben allein. Ihre Telefone vibrieren gleichzeitig.",
+        ["На экранах появляется аркан «Звезда»."] = "Auf den Bildschirmen erscheint das Arkanum \"Der Stern\".",
+        ["Текст: «Надежда и духовные ориентиры. Следующая подсказка ждёт вас в месте, где хранится память о начале.»"] = "Text: \"Hoffnung und spirituelle Orientierung. Der naechste Hinweis wartet dort, wo die Erinnerung an den Anfang bewahrt wird.\"",
+        ["«Память о начале»... Что это значит?"] = "\"Erinnerung an den Anfang\"... Was bedeutet das?",
+        ["Фотоальбом отца. Самые первые снимки."] = "Das Fotoalbum meines Vaters. Die allerersten Aufnahmen.",
+        ["Он говорил, что там зашифрованы «паттерны начала»."] = "Er sagte, dort seien die \"Muster des Anfangs\" verschluesselt.",
+        ["Спасибо, что не ушёл. Многие бы ушли."] = "Danke, dass du nicht gegangen bist. Viele waeren gegangen.",
+        ["Я не из таких. Пойдём, посмотрим этот альбом вместе."] = "Ich bin nicht so einer. Komm, wir sehen uns dieses Album gemeinsam an.",
+        ["Хорошо. Завтра после пар — ко мне. Только без взлома, договорились?"] = "Gut. Morgen nach den Vorlesungen zu mir. Nur ohne Hacken, einverstanden?",
+        ["Договорились. Я приду с блокнотом."] = "Einverstanden. Ich komme mit einem Notizbuch.",
+        ["Ты уверен, что хочешь идти до конца? Это может быть опасно."] = "Bist du sicher, dass du bis zum Ende gehen willst? Es koennte gefaehrlich sein.",
+        ["Я начал — я закончу. Но если это окажется пустышкой, я скажу это прямо."] = "Ich habe angefangen, also bringe ich es zu Ende. Aber wenn es sich als leer herausstellt, sage ich es direkt.",
+        ["Марк уже уходит, когда на долю секунды вспыхивает карта «Башня»."] = "Mark geht schon, als fuer den Bruchteil einer Sekunde die Karte \"Der Turm\" aufblitzt.",
+        ["Холодок пробегает по спине."] = "Ein Schauer laeuft ihm ueber den Ruecken.",
+        ["Похоже, это только начало."] = "Sieht so aus, als waere das erst der Anfang.",
+        ["КОНЕЦ ГЛАВЫ 1"] = "ENDE VON KAPITEL 1"
+    };
+
     private static Dictionary<string, string> _enToRu;
+    private static Dictionary<string, string> _deToRu;
 
     public static string CurrentLanguage => PlayerPrefs.GetString(LanguageKey, Russian);
     public static bool IsEnglish => CurrentLanguage == English;
+    public static bool IsGerman => CurrentLanguage == German;
 
     public static void SetLanguage(string language)
     {
-        string normalized = language == English ? English : Russian;
+        string normalized = language == English || language == German ? language : Russian;
         if (CurrentLanguage == normalized)
         {
             return;
@@ -313,8 +598,8 @@ public static class GameLocalization
 
         PlayerPrefs.SetString(LanguageKey, normalized);
         PlayerPrefs.Save();
-        LanguageChanged?.Invoke();
         ApplyToScene();
+        LanguageChanged?.Invoke();
     }
 
     public static string T(string text)
@@ -335,7 +620,18 @@ public static class GameLocalization
             return string.Join("\n", lines);
         }
 
-        return IsEnglish ? Translate(RuToEn, text) : Translate(EnToRu, text);
+        if (CurrentLanguage == English)
+        {
+            return TranslateFromAnyTo(RuToEn, text);
+        }
+
+        if (CurrentLanguage == German)
+        {
+            string german = TranslateFromAnyTo(RuToDe, text);
+            return german != text ? german : TranslateFromAnyTo(RuToEn, text);
+        }
+
+        return TranslateToRussian(text);
     }
 
     public static string Format(string key, params object[] args)
@@ -389,6 +685,46 @@ public static class GameLocalization
 
             return _enToRu;
         }
+    }
+
+    private static Dictionary<string, string> DeToRu
+    {
+        get
+        {
+            if (_deToRu != null)
+            {
+                return _deToRu;
+            }
+
+            _deToRu = new Dictionary<string, string>();
+            foreach (KeyValuePair<string, string> pair in RuToDe)
+            {
+                if (!_deToRu.ContainsKey(pair.Value))
+                {
+                    _deToRu.Add(pair.Value, pair.Key);
+                }
+            }
+
+            return _deToRu;
+        }
+    }
+
+    private static string TranslateFromAnyTo(Dictionary<string, string> targetDictionary, string text)
+    {
+        string translated = Translate(targetDictionary, text);
+        if (translated != text)
+        {
+            return translated;
+        }
+
+        string russian = TranslateToRussian(text);
+        return russian != text ? Translate(targetDictionary, russian) : text;
+    }
+
+    private static string TranslateToRussian(string text)
+    {
+        string translated = Translate(EnToRu, text);
+        return translated != text ? translated : Translate(DeToRu, text);
     }
 
     private static string Translate(Dictionary<string, string> dictionary, string text)
