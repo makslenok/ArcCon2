@@ -813,7 +813,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (hintText != null)
         {
-            hintText.text = value;
+            hintText.text = GameLocalization.T(value);
         }
     }
 
@@ -821,7 +821,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (progressText != null)
         {
-            progressText.text = value;
+            progressText.text = GameLocalization.T(value);
         }
     }
 
@@ -829,7 +829,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (movesText != null)
         {
-            movesText.text = value;
+            movesText.text = GameLocalization.T(value);
         }
     }
 
@@ -837,7 +837,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (resultText != null)
         {
-            resultText.text = value;
+            resultText.text = GameLocalization.T(value);
         }
     }
 

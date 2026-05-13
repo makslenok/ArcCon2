@@ -31,6 +31,11 @@ public class ScriptReader : MonoBehaviour
     [SerializeField] private float nameBoxTopOffset = 8f;
     [SerializeField] private bool keepNameBoxXPosition = true;
 
+    [Header("Character Presentation")]
+    [SerializeField] private bool alternateCharacterSide = true;
+    [SerializeField] private bool flipCharacterOnMirroredSide = true;
+    [SerializeField] private float characterFadeDuration = 0.22f;
+
     public Button choiceButton1;
     public Button choiceButton2;
     public Button choiceButton3;
@@ -86,11 +91,16 @@ public class ScriptReader : MonoBehaviour
     private bool _isTyping;
     private string _currentTypingText = string.Empty;
     private Coroutine _dialogueResizeCoroutine;
+    private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _isPaused;
     private bool _dialogueTextBoxWasActive;
     private bool _nameBoxWasActive;
     private bool _choicePanelWasActive;
     private bool _phoneButtonWasActive;
+    private bool _inkHadRuntimeError;
+    private bool _useMirroredCharacterSide;
+    private int _visibleCharacterAppearCount;
+    private Coroutine _characterFadeCoroutine;
     private SaveLoadMenuMode _saveLoadMenuMode = SaveLoadMenuMode.None;
 
     private int _empathy;
@@ -116,18 +126,29 @@ public class ScriptReader : MonoBehaviour
         Load
     }
 
+    public bool UseMirroredCharacterSide => _useMirroredCharacterSide;
+    public bool FlipCharacterOnMirroredSide => flipCharacterOnMirroredSide;
+
     private void Start()
     {
+        GameLocalization.LanguageChanged += HandleLanguageChanged;
+        GameLocalization.ApplyToScene();
         _phoneReturnLabel = defaultPhoneReturnLabel;
         SetupPhoneButton();
         SetupPauseMenu();
         SetupSaveLoadMenu();
         InitializeDialogueRoots();
+        SetupResponsiveStoryLayout();
 
         LoadStats();
         HideAllChoices();
         LoadStory();
         UpdateStatsUI();
+    }
+
+    private void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= HandleLanguageChanged;
     }
 
     private void Update()
@@ -175,15 +196,81 @@ public class ScriptReader : MonoBehaviour
             return false;
         }
 
+        PointerEventData pointerData = new PointerEventData(EventSystem.current)
+        {
+            position = GetPointerScreenPosition()
+        };
+
+        List<RaycastResult> raycastResults = new List<RaycastResult>();
+        EventSystem.current.RaycastAll(pointerData, raycastResults);
+        foreach (RaycastResult result in raycastResults)
+        {
+            if (result.gameObject == null)
+            {
+                continue;
+            }
+
+            Button button = result.gameObject.GetComponentInParent<Button>();
+            if (ShouldBlockContinueForButton(button))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool ShouldBlockContinueForButton(Button button)
+    {
+        if (button == null || !button.IsActive() || !button.IsInteractable())
+        {
+            return false;
+        }
+
+        if (button == pauseOpenButton || button == openPhoneButton)
+        {
+            return true;
+        }
+
+        if (_isShowingChoices && (button == choiceButton1 || button == choiceButton2 || button == choiceButton3))
+        {
+            return true;
+        }
+
+        if (pauseMenuRoot != null && pauseMenuRoot.activeInHierarchy && button.transform.IsChildOf(pauseMenuRoot.transform))
+        {
+            return true;
+        }
+
+        if (saveLoadMenuRoot != null && saveLoadMenuRoot.activeInHierarchy && button.transform.IsChildOf(saveLoadMenuRoot.transform))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private Vector2 GetPointerScreenPosition()
+    {
 #if ENABLE_INPUT_SYSTEM
-        return EventSystem.current.IsPointerOverGameObject();
+        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
+        {
+            return Touchscreen.current.primaryTouch.position.ReadValue();
+        }
+
+        if (Mouse.current != null)
+        {
+            return Mouse.current.position.ReadValue();
+        }
+
+        return Vector2.zero;
 #else
         if (Input.touchCount > 0)
         {
-            return EventSystem.current.IsPointerOverGameObject(Input.GetTouch(0).fingerId);
+            return Input.GetTouch(0).position;
         }
 
-        return EventSystem.current.IsPointerOverGameObject();
+        return Input.mousePosition;
 #endif
     }
 
@@ -248,6 +335,8 @@ public class ScriptReader : MonoBehaviour
     private void LoadStory()
     {
         _StoryScript = new Story(_InkJsonFile.text);
+        _StoryScript.onError += HandleInkError;
+        _inkHadRuntimeError = false;
         _StoryScript.BindExternalFunction<string>("Character", ChangeCharacter);
         _StoryScript.BindExternalFunction<string>("Sound", PlaySound);
         _StoryScript.BindExternalFunction<string>("StartMiniGame", StartMiniGameFromDialogue);
@@ -279,6 +368,7 @@ public class ScriptReader : MonoBehaviour
             // Returning from phone flow may use ContinueLabel without loading full story state.
             // Restore last saved visuals first so background/character don't disappear.
             RestoreVisualStateFromSave();
+            continueLabel = NormalizeContinueLabel(continueLabel);
             _StoryScript.ChoosePathString(continueLabel);
             PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
         }
@@ -289,6 +379,34 @@ public class ScriptReader : MonoBehaviour
         }
 
         DisplayNextLine();
+    }
+
+    private void HandleInkError(string message, Ink.ErrorType type)
+    {
+        if (type == Ink.ErrorType.Warning)
+        {
+            Debug.LogWarning($"Ink warning: {message}");
+            return;
+        }
+
+        _inkHadRuntimeError = true;
+        Debug.LogError($"Ink runtime error: {message}");
+    }
+
+    private string NormalizeContinueLabel(string continueLabel)
+    {
+        if (string.IsNullOrWhiteSpace(continueLabel))
+        {
+            return continueLabel;
+        }
+
+        string normalized = continueLabel.Trim();
+        if (normalized.Equals("after_calculatorminigame", StringComparison.OrdinalIgnoreCase))
+        {
+            return "scene2_room";
+        }
+
+        return normalized;
     }
 
     private void HideAllChoices()
@@ -309,22 +427,94 @@ public class ScriptReader : MonoBehaviour
 
         if (charName == "None" || charName == "NoneHero" || charName == "Hidden")
         {
+            StopCharacterFade();
             character.gameObject.SetActive(false);
             nameTag.text = string.Empty;
             UpdateNameBoxVisibility(false);
             return;
         }
 
+        _useMirroredCharacterSide = alternateCharacterSide && (_visibleCharacterAppearCount % 2 == 1);
+        _visibleCharacterAppearCount++;
+
         character.gameObject.SetActive(true);
         character.sprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
-        nameTag.text = charName switch
-        {
-            "Dad" => "Продавец",
-            "Alice" => "Алиса",
-            "Mark" => "Марк",
-            _ => charName
-        };
+        _responsiveStoryLayout?.Apply();
+        nameTag.text = GameLocalization.CharacterName(charName);
         UpdateNameBoxVisibility(true);
+        PlayCharacterAppearEffect();
+    }
+
+    private void PlayCharacterAppearEffect()
+    {
+        StopCharacterFade();
+
+        if (character == null || characterFadeDuration <= 0f)
+        {
+            SetCharacterPresentationAlpha(1f);
+            return;
+        }
+
+        SetCharacterPresentationAlpha(0f);
+        _characterFadeCoroutine = StartCoroutine(CharacterFadeCoroutine());
+    }
+
+    private IEnumerator CharacterFadeCoroutine()
+    {
+        float elapsed = 0f;
+        while (elapsed < characterFadeDuration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / characterFadeDuration);
+            SetCharacterPresentationAlpha(Mathf.SmoothStep(0f, 1f, t));
+            yield return null;
+        }
+
+        SetCharacterPresentationAlpha(1f);
+        _characterFadeCoroutine = null;
+    }
+
+    private void StopCharacterFade()
+    {
+        if (_characterFadeCoroutine == null)
+        {
+            return;
+        }
+
+        StopCoroutine(_characterFadeCoroutine);
+        _characterFadeCoroutine = null;
+    }
+
+    private void SetCharacterPresentationAlpha(float alpha)
+    {
+        if (character != null)
+        {
+            Color color = character.color;
+            color.a = alpha;
+            character.color = color;
+        }
+
+        CanvasGroup nameGroup = EnsureNameBoxCanvasGroup();
+        if (nameGroup != null)
+        {
+            nameGroup.alpha = alpha;
+        }
+    }
+
+    private CanvasGroup EnsureNameBoxCanvasGroup()
+    {
+        if (nameBoxRoot == null)
+        {
+            return null;
+        }
+
+        CanvasGroup group = nameBoxRoot.GetComponent<CanvasGroup>();
+        if (group == null)
+        {
+            group = nameBoxRoot.AddComponent<CanvasGroup>();
+        }
+
+        return group;
     }
 
     public void ChangeBackground(string backgroundName)
@@ -347,9 +537,33 @@ public class ScriptReader : MonoBehaviour
             return;
         }
 
+        if (_StoryScript == null || _inkHadRuntimeError)
+        {
+            FinishStorySafely();
+            return;
+        }
+
         while (_StoryScript.canContinue)
         {
-            string text = _StoryScript.Continue();
+            string text;
+            try
+            {
+                text = _StoryScript.Continue();
+            }
+            catch (StoryException exception)
+            {
+                Debug.LogError($"Ink runtime exception: {exception.Message}");
+                _inkHadRuntimeError = true;
+                FinishStorySafely();
+                return;
+            }
+
+            if (_inkHadRuntimeError)
+            {
+                FinishStorySafely();
+                return;
+            }
+
             text = text?.Trim();
             ProcessCurrentTags();
 
@@ -372,6 +586,12 @@ public class ScriptReader : MonoBehaviour
             return;
         }
 
+        FinishStorySafely();
+    }
+
+    private void FinishStorySafely()
+    {
+        HideAllChoices();
         EnsureNormalTimeScale();
         SceneManager.LoadScene(0);
     }
@@ -392,6 +612,7 @@ public class ScriptReader : MonoBehaviour
 
     private void StartTyping(string text)
     {
+        text = GameLocalization.T(text);
         _currentTypingText = text;
         _currentTypingCoroutine = StartCoroutine(TypeTextCoroutine(text));
     }
@@ -420,7 +641,7 @@ public class ScriptReader : MonoBehaviour
 
         for (int i = 0; i < _StoryScript.currentChoices.Count && i < 3; i++)
         {
-            string cleanedText = CleanChoiceText(_StoryScript.currentChoices[i].text);
+            string cleanedText = GameLocalization.T(CleanChoiceText(_StoryScript.currentChoices[i].text));
             switch (i)
             {
                 case 0:
@@ -514,7 +735,7 @@ public class ScriptReader : MonoBehaviour
         // Calculator flow returns through a dedicated label to avoid restoring Ink call stack mid-call.
         if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
         {
-            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "after_calculatorminigame");
+            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "scene2_room");
             PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
             PlayerPrefs.Save();
         }
@@ -548,7 +769,7 @@ public class ScriptReader : MonoBehaviour
         AudioClip sound = Resources.Load<AudioClip>("Sounds/" + soundName);
         if (sound != null)
         {
-            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position);
+            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position, ResponsiveSettingsMenuLayout.GetSoundVolume());
         }
     }
 
@@ -818,10 +1039,10 @@ public class ScriptReader : MonoBehaviour
     {
         return stat switch
         {
-            StoryStat.Empathy => "Эмпатия",
-            StoryStat.Rationality => "Рациональность",
-            StoryStat.Aggression => "Агрессия",
-            StoryStat.StarFavor => "Благосклонность звёзд",
+            StoryStat.Empathy => GameLocalization.T("Эмпатия"),
+            StoryStat.Rationality => GameLocalization.T("Рациональность"),
+            StoryStat.Aggression => GameLocalization.T("Агрессия"),
+            StoryStat.StarFavor => GameLocalization.T("Благосклонность звёзд"),
             _ => stat.ToString()
         };
     }
@@ -905,6 +1126,25 @@ public class ScriptReader : MonoBehaviour
 
     private void SetupPauseMenu()
     {
+        ConfigureOverlayRoot(pauseMenuRoot);
+        ResponsivePauseMenuLayout pauseLayout = pauseMenuRoot != null
+            ? pauseMenuRoot.GetComponent<ResponsivePauseMenuLayout>()
+            : null;
+        if (pauseMenuRoot != null && pauseLayout == null)
+        {
+            pauseLayout = pauseMenuRoot.AddComponent<ResponsivePauseMenuLayout>();
+        }
+
+        ResponsiveSettingsMenuLayout settingsLayout = pauseMenuRoot != null
+            ? pauseMenuRoot.GetComponent<ResponsiveSettingsMenuLayout>()
+            : null;
+        if (pauseMenuRoot != null && settingsLayout == null)
+        {
+            settingsLayout = pauseMenuRoot.AddComponent<ResponsiveSettingsMenuLayout>();
+        }
+
+        settingsLayout?.Initialize(this);
+
         if (pauseMenuRoot != null)
         {
             pauseMenuRoot.SetActive(false);
@@ -912,6 +1152,19 @@ public class ScriptReader : MonoBehaviour
 
         if (pauseOpenButton != null)
         {
+            GameObject pauseButtonRoot = pauseOpenButton.transform.parent != null
+                ? pauseOpenButton.transform.parent.gameObject
+                : null;
+            ConfigureOverlayRoot(pauseButtonRoot);
+            DisableNonButtonRaycasts(pauseButtonRoot);
+
+            SafeAreaCornerAnchor pauseAnchor = pauseOpenButton.GetComponent<SafeAreaCornerAnchor>();
+            if (pauseAnchor == null)
+            {
+                pauseAnchor = pauseOpenButton.gameObject.AddComponent<SafeAreaCornerAnchor>();
+            }
+
+            pauseAnchor.Apply();
             pauseOpenButton.onClick.RemoveListener(OpenPauseMenu);
             pauseOpenButton.onClick.AddListener(OpenPauseMenu);
         }
@@ -919,6 +1172,8 @@ public class ScriptReader : MonoBehaviour
 
     private void SetupSaveLoadMenu()
     {
+        ConfigureOverlayRoot(saveLoadMenuRoot);
+
         if (saveLoadMenuRoot != null)
         {
             saveLoadMenuRoot.SetActive(false);
@@ -937,6 +1192,56 @@ public class ScriptReader : MonoBehaviour
         }
 
         RefreshSaveLoadMenuVisual();
+    }
+
+    private void SetupResponsiveStoryLayout()
+    {
+        _responsiveStoryLayout = GetComponent<ResponsiveStoryUILayout>();
+        if (_responsiveStoryLayout == null)
+        {
+            _responsiveStoryLayout = gameObject.AddComponent<ResponsiveStoryUILayout>();
+        }
+
+        _responsiveStoryLayout.Apply();
+    }
+
+    private void ConfigureOverlayRoot(GameObject root)
+    {
+        if (root == null)
+        {
+            return;
+        }
+
+        RectTransform rect = root.transform as RectTransform;
+        if (rect == null)
+        {
+            return;
+        }
+
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+    }
+
+    private void DisableNonButtonRaycasts(GameObject root)
+    {
+        if (root == null)
+        {
+            return;
+        }
+
+        Graphic[] graphics = root.GetComponentsInChildren<Graphic>(true);
+        foreach (Graphic graphic in graphics)
+        {
+            if (graphic == null || graphic.GetComponent<Button>() != null)
+            {
+                continue;
+            }
+
+            graphic.raycastTarget = false;
+        }
     }
 
     private void HandlePhoneButtonCommandFromInk(string command)
@@ -1037,9 +1342,10 @@ public class ScriptReader : MonoBehaviour
         }
 
         _isTyping = false;
-        _currentTypingText = savedDialogueText;
-        dialogueBox.text = savedDialogueText;
-        RefreshDialogueWindowSize(savedDialogueText, true);
+        string localizedText = GameLocalization.T(savedDialogueText);
+        _currentTypingText = localizedText;
+        dialogueBox.text = localizedText;
+        RefreshDialogueWindowSize(localizedText, true);
         return true;
     }
 
@@ -1048,6 +1354,7 @@ public class ScriptReader : MonoBehaviour
         if (!autoResizeDialogueWindow || dialogueBox == null)
         {
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1060,6 +1367,7 @@ public class ScriptReader : MonoBehaviour
         if (targetRect == null)
         {
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1095,6 +1403,7 @@ public class ScriptReader : MonoBehaviour
             targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
             UpdateChoicePanelPosition();
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
             return;
         }
 
@@ -1128,6 +1437,7 @@ public class ScriptReader : MonoBehaviour
             targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
             UpdateChoicePanelPosition();
             UpdateNameBoxPosition();
+            _responsiveStoryLayout?.Apply();
         }
 
         _dialogueResizeCoroutine = null;
@@ -1135,6 +1445,12 @@ public class ScriptReader : MonoBehaviour
 
     private void UpdateChoicePanelPosition()
     {
+        if (_responsiveStoryLayout != null)
+        {
+            _responsiveStoryLayout.Apply();
+            return;
+        }
+
         if (!bindChoicePanelToDialogueBottom || choicePanel == null || dialogueBox == null)
         {
             return;
@@ -1209,10 +1525,10 @@ public class ScriptReader : MonoBehaviour
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine($"Эмпатия: {_empathy}");
-        sb.AppendLine($"Рациональность: {_rationality}");
-        sb.AppendLine($"Агрессия: {_aggression}");
-        sb.Append($"Благосклонность звёзд: {_starFavor}");
+        sb.AppendLine($"{GameLocalization.T("Эмпатия")}: {_empathy}");
+        sb.AppendLine($"{GameLocalization.T("Рациональность")}: {_rationality}");
+        sb.AppendLine($"{GameLocalization.T("Агрессия")}: {_aggression}");
+        sb.Append($"{GameLocalization.T("Благосклонность звёзд")}: {_starFavor}");
         statsText.text = sb.ToString();
     }
 
@@ -1258,6 +1574,7 @@ public class ScriptReader : MonoBehaviour
         if (pauseMenuRoot != null)
         {
             pauseMenuRoot.SetActive(true);
+            pauseMenuRoot.GetComponent<ResponsivePauseMenuLayout>()?.Apply();
         }
 
         if (saveLoadMenuRoot != null)
@@ -1347,7 +1664,7 @@ public class ScriptReader : MonoBehaviour
         if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
         {
             SaveCurrentGameState();
-            SetSaveLoadHint($"Сохранено в слот {slot}.");
+            SetSaveLoadHint(GameLocalization.Format("Сохранено в слот {0}.", slot));
             RefreshSaveLoadMenuVisual();
             return;
         }
@@ -1356,7 +1673,7 @@ public class ScriptReader : MonoBehaviour
         {
             if (!GameSaveSystem.HasSave(slot))
             {
-                SetSaveLoadHint($"Слот {slot} пуст.");
+                SetSaveLoadHint(GameLocalization.Format("Слот {0} пуст.", slot));
                 RefreshSaveLoadMenuVisual();
                 return;
             }
@@ -1374,9 +1691,9 @@ public class ScriptReader : MonoBehaviour
         {
             saveLoadMenuTitleText.text = _saveLoadMenuMode switch
             {
-                SaveLoadMenuMode.Save => "Сохранение",
-                SaveLoadMenuMode.Load => "Загрузка",
-                _ => "Слоты"
+                SaveLoadMenuMode.Save => GameLocalization.T("Сохранение"),
+                SaveLoadMenuMode.Load => GameLocalization.T("Загрузка"),
+                _ => GameLocalization.T("Слоты")
             };
         }
 
@@ -1389,8 +1706,8 @@ public class ScriptReader : MonoBehaviour
 
             int slot = i + 1;
             bool hasSave = GameSaveSystem.HasSave(slot);
-            string suffix = hasSave ? "Занят" : "Пуст";
-            saveLoadSlotTexts[i].text = $"Слот {slot} — {suffix}";
+            string suffix = GameLocalization.T(hasSave ? "Занят" : "Пуст");
+            saveLoadSlotTexts[i].text = GameLocalization.Format("Слот {0} — {1}", slot, suffix);
         }
 
         if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
@@ -1401,14 +1718,294 @@ public class ScriptReader : MonoBehaviour
         {
             SetSaveLoadHint("Выберите слот для загрузки.");
         }
+
+        ConfigureSaveLoadMenuLayout();
     }
 
     private void SetSaveLoadHint(string text)
     {
         if (saveLoadMenuHintText != null)
         {
-            saveLoadMenuHintText.text = text;
+            saveLoadMenuHintText.text = GameLocalization.T(text);
         }
+    }
+
+    private void HandleLanguageChanged()
+    {
+        if (dialogueBox != null)
+        {
+            dialogueBox.text = GameLocalization.T(dialogueBox.text);
+            _currentTypingText = GameLocalization.T(_currentTypingText);
+            RefreshDialogueWindowSize(dialogueBox.text, true);
+        }
+
+        if (nameTag != null)
+        {
+            nameTag.text = GameLocalization.CharacterName(_currentCharacterName);
+        }
+
+        UpdateStatsUI();
+        RefreshSaveLoadMenuVisual();
+        if (_isShowingChoices)
+        {
+            ShowChoices();
+        }
+
+        GameLocalization.ApplyToScene();
+    }
+
+    private void ConfigureSaveLoadMenuLayout()
+    {
+        if (saveLoadMenuRoot == null)
+        {
+            return;
+        }
+
+        RectTransform rootRect = saveLoadMenuRoot.transform as RectTransform;
+        if (rootRect == null)
+        {
+            return;
+        }
+
+        Vector2 rootSize = rootRect.rect.size;
+        if (rootSize.x <= 0f || rootSize.y <= 0f)
+        {
+            rootSize = new Vector2(Screen.width, Screen.height);
+        }
+
+        RectTransform panelRect = FindSaveLoadPanelRect();
+        RectTransform layoutParent = rootRect;
+        float panelWidth = Mathf.Min(rootSize.x * 0.92f, Mathf.Clamp(rootSize.x * 0.82f, 300f, 700f));
+        float panelHeight = Mathf.Min(rootSize.y * 0.78f, Mathf.Clamp(rootSize.y * 0.68f, 560f, 980f));
+        float panelCenterY = 0f;
+        if (panelRect != null)
+        {
+            ReparentForSaveLoadLayout(panelRect, rootRect);
+            PlaceCenteredRect(panelRect, rootRect, new Vector2(panelWidth, panelHeight), new Vector2(0f, panelCenterY));
+            panelRect.SetAsFirstSibling();
+        }
+
+        float width = panelWidth * 0.82f;
+        float titleHeight = Mathf.Clamp(panelHeight * 0.062f, 34f, 58f);
+        float closeHeight = Mathf.Clamp(panelHeight * 0.052f, 34f, 52f);
+        float hintHeight = Mathf.Clamp(panelHeight * 0.045f, 28f, 44f);
+        float gap = Mathf.Clamp(panelHeight * 0.018f, 10f, 18f);
+        float topInset = Mathf.Clamp(panelHeight * 0.06f, 34f, 58f);
+        float bottomInset = Mathf.Clamp(panelHeight * 0.055f, 30f, 54f);
+        float panelTopY = panelCenterY + panelHeight * 0.5f;
+        float panelBottomY = panelCenterY - panelHeight * 0.5f;
+        float availableSlotsHeight = panelHeight - topInset - titleHeight - hintHeight - closeHeight - bottomInset - gap * 7f;
+        float slotHeight = Mathf.Clamp(availableSlotsHeight / Mathf.Max(1, saveLoadSlotButtons.Length), 42f, 76f);
+
+        if (saveLoadMenuTitleText != null)
+        {
+            RectTransform titleRect = saveLoadMenuTitleText.rectTransform;
+            ReparentForSaveLoadLayout(titleRect, layoutParent);
+            float y = panelTopY - topInset - titleHeight * 0.5f;
+            PlaceCenteredRect(titleRect, layoutParent, new Vector2(width, titleHeight), new Vector2(0f, y));
+            ConfigureSaveLoadText(saveLoadMenuTitleText, titleHeight, TextAlignmentOptions.Center);
+            titleRect.SetAsLastSibling();
+        }
+
+        float firstSlotY = panelTopY - topInset - titleHeight - gap - slotHeight * 0.5f;
+        for (int i = 0; i < saveLoadSlotButtons.Length; i++)
+        {
+            Button slotButton = saveLoadSlotButtons[i];
+            if (slotButton == null)
+            {
+                continue;
+            }
+
+            RectTransform slotRect = slotButton.transform as RectTransform;
+            if (slotRect == null)
+            {
+                continue;
+            }
+
+            ReparentForSaveLoadLayout(slotRect, layoutParent);
+            float y = firstSlotY - i * (slotHeight + gap);
+            PlaceCenteredRect(slotRect, layoutParent, new Vector2(width, slotHeight), new Vector2(0f, y));
+            ConfigureSaveLoadButton(slotButton);
+            slotRect.SetAsLastSibling();
+
+            TMP_Text label = i < saveLoadSlotTexts.Length ? saveLoadSlotTexts[i] : null;
+            ConfigureSaveLoadSlotText(label, slotRect, slotHeight);
+        }
+
+        float lastSlotY = firstSlotY - (saveLoadSlotButtons.Length - 1) * (slotHeight + gap);
+        float hintY = lastSlotY - slotHeight * 0.5f - gap - hintHeight * 0.5f;
+        if (saveLoadMenuHintText != null)
+        {
+            RectTransform hintRect = saveLoadMenuHintText.rectTransform;
+            ReparentForSaveLoadLayout(hintRect, layoutParent);
+            PlaceCenteredRect(hintRect, layoutParent, new Vector2(width, hintHeight), new Vector2(0f, hintY));
+            ConfigureSaveLoadText(saveLoadMenuHintText, hintHeight, TextAlignmentOptions.Center);
+            hintRect.SetAsLastSibling();
+        }
+
+        Button closeButton = FindSaveLoadCloseButton();
+        if (closeButton != null)
+        {
+            RectTransform closeRect = closeButton.transform as RectTransform;
+            if (closeRect != null)
+            {
+                ReparentForSaveLoadLayout(closeRect, layoutParent);
+                float minCloseY = panelBottomY + bottomInset + closeHeight * 0.5f;
+                float closeY = Mathf.Max(hintY - hintHeight * 0.5f - gap - closeHeight * 0.5f, minCloseY);
+                PlaceCenteredRect(closeRect, layoutParent, new Vector2(width * 0.72f, closeHeight), new Vector2(0f, closeY));
+                ConfigureSaveLoadButton(closeButton);
+                closeRect.SetAsLastSibling();
+
+                TMP_Text closeLabel = closeButton.GetComponentInChildren<TMP_Text>(true);
+                ConfigureSaveLoadText(closeLabel, closeHeight, TextAlignmentOptions.Center);
+            }
+        }
+    }
+
+    private RectTransform FindSaveLoadPanelRect()
+    {
+        if (saveLoadMenuRoot == null)
+        {
+            return null;
+        }
+
+        RectTransform bestRect = null;
+        float bestArea = 0f;
+        Image[] images = saveLoadMenuRoot.GetComponentsInChildren<Image>(true);
+        foreach (Image image in images)
+        {
+            if (image == null || image.gameObject == saveLoadMenuRoot || image.GetComponent<Button>() != null)
+            {
+                continue;
+            }
+
+            RectTransform rect = image.transform as RectTransform;
+            if (rect == null)
+            {
+                continue;
+            }
+
+            Vector2 size = rect.rect.size;
+            float area = Mathf.Abs(size.x * size.y);
+            if (area > bestArea)
+            {
+                bestArea = area;
+                bestRect = rect;
+            }
+        }
+
+        return bestRect;
+    }
+
+    private Button FindSaveLoadCloseButton()
+    {
+        if (saveLoadMenuRoot == null)
+        {
+            return null;
+        }
+
+        Button[] buttons = saveLoadMenuRoot.GetComponentsInChildren<Button>(true);
+        foreach (Button button in buttons)
+        {
+            bool isSlot = false;
+            foreach (Button slotButton in saveLoadSlotButtons)
+            {
+                if (button == slotButton)
+                {
+                    isSlot = true;
+                    break;
+                }
+            }
+
+            if (!isSlot)
+            {
+                return button;
+            }
+        }
+
+        return null;
+    }
+
+    private void ReparentForSaveLoadLayout(RectTransform rect, RectTransform parent)
+    {
+        if (rect == null || parent == null)
+        {
+            return;
+        }
+
+        if (rect.parent != parent)
+        {
+            rect.SetParent(parent, false);
+        }
+    }
+
+    private void PlaceCenteredRect(RectTransform rect, RectTransform parent, Vector2 size, Vector2 anchoredPosition)
+    {
+        if (rect == null || parent == null)
+        {
+            return;
+        }
+
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = size;
+        rect.anchoredPosition = anchoredPosition;
+        rect.localScale = Vector3.one;
+        rect.localRotation = Quaternion.identity;
+    }
+
+    private void ConfigureSaveLoadButton(Button button)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        Image image = button.GetComponent<Image>();
+        if (image != null)
+        {
+            image.preserveAspect = false;
+        }
+    }
+
+    private void ConfigureSaveLoadSlotText(TMP_Text label, RectTransform slotRect, float slotHeight)
+    {
+        if (label == null || slotRect == null)
+        {
+            return;
+        }
+
+        RectTransform labelRect = label.rectTransform;
+        if (labelRect.parent != slotRect)
+        {
+            labelRect.SetParent(slotRect, false);
+        }
+
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.pivot = new Vector2(0.5f, 0.5f);
+        labelRect.offsetMin = new Vector2(28f, 8f);
+        labelRect.offsetMax = new Vector2(-58f, -8f);
+        labelRect.localScale = Vector3.one;
+        labelRect.localRotation = Quaternion.identity;
+        ConfigureSaveLoadText(label, slotHeight, TextAlignmentOptions.MidlineLeft);
+    }
+
+    private void ConfigureSaveLoadText(TMP_Text text, float boxHeight, TextAlignmentOptions alignment)
+    {
+        if (text == null)
+        {
+            return;
+        }
+
+        text.alignment = alignment;
+        text.textWrappingMode = TextWrappingModes.NoWrap;
+        text.overflowMode = TextOverflowModes.Ellipsis;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = Mathf.Clamp(boxHeight * 0.34f, 14f, 28f);
+        text.fontSizeMax = Mathf.Clamp(boxHeight * 0.52f, text.fontSizeMin, 38f);
+        text.margin = Vector4.zero;
     }
 
     private void UpdateNameBoxVisibility(bool show)
@@ -1435,6 +2032,12 @@ public class ScriptReader : MonoBehaviour
 
     private void UpdateNameBoxPosition()
     {
+        if (_responsiveStoryLayout != null)
+        {
+            _responsiveStoryLayout.Apply();
+            return;
+        }
+
         if (!stickNameBoxToDialogueTextBox || nameBoxRoot == null)
         {
             return;

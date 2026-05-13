@@ -67,7 +67,14 @@ public class PhoneInterfaceController : MonoBehaviour
 
     private void Start()
     {
+        GameLocalization.LanguageChanged += HandleLanguageChanged;
+        GameLocalization.ApplyToScene();
         ShowHome();
+    }
+
+    private void OnDestroy()
+    {
+        GameLocalization.LanguageChanged -= HandleLanguageChanged;
     }
 
     public void OpenCalculatorApp()
@@ -102,12 +109,12 @@ public class PhoneInterfaceController : MonoBehaviour
 
         if (tarotNameText != null)
         {
-            tarotNameText.text = card.Name;
+            tarotNameText.text = GameLocalization.T(card.Name);
         }
 
         if (tarotDescriptionText != null)
         {
-            tarotDescriptionText.text = card.Description;
+            tarotDescriptionText.text = GameLocalization.T(card.Description);
         }
 
         if (tarotCardImage != null && tarotCardSprites != null && tarotCardSprites.Length > 0)
@@ -281,7 +288,7 @@ public class PhoneInterfaceController : MonoBehaviour
         labelRect.offsetMax = Vector2.zero;
 
         TextMeshProUGUI label = labelObject.AddComponent<TextMeshProUGUI>();
-        label.text = "Сканировать";
+        label.text = GameLocalization.T("Сканировать");
         label.fontSize = 34f;
         label.alignment = TextAlignmentOptions.Center;
         label.color = Color.white;
@@ -340,8 +347,13 @@ public class PhoneInterfaceController : MonoBehaviour
     {
         if (cameraHintText != null)
         {
-            cameraHintText.text = text;
+            cameraHintText.text = GameLocalization.T(text);
         }
+    }
+
+    private void HandleLanguageChanged()
+    {
+        GameLocalization.ApplyToScene();
     }
 
     private IEnumerator ReturnToStoryAfterScanCoroutine()
