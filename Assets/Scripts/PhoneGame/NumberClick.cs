@@ -75,7 +75,7 @@ public class NumberClick : MonoBehaviour
 
     private void PlayPressEffect()
     {
-        if (_graphic == null && _spriteRenderer == null)
+        if (!isActiveAndEnabled || !gameObject.activeInHierarchy || (_graphic == null && _spriteRenderer == null))
         {
             return;
         }
