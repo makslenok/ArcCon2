@@ -8,6 +8,7 @@ using TMPro;
 public class UniversalResponsiveUILayout : MonoBehaviour
 {
     private static readonly Dictionary<int, Vector2> BasePhoneScreenSizes = new Dictionary<int, Vector2>();
+    private static readonly Dictionary<int, PhoneBaseTransform> BasePhoneTransforms = new Dictionary<int, PhoneBaseTransform>();
 
     private RectTransform _root;
     private Vector2 _lastRootSize;
@@ -51,7 +52,133 @@ public class UniversalResponsiveUILayout : MonoBehaviour
         _lastRootSize = GetRootSize();
 
         NormalizeMainMenu(_root, _lastRootSize);
+        NormalizePhoneScene(_root, _lastRootSize);
         NormalizeChildren(_root, _lastRootSize);
+    }
+
+    private static void NormalizePhoneScene(RectTransform root, Vector2 rootSize)
+    {
+        List<RectTransform> phoneRects = new List<RectTransform>();
+        CollectPhoneSceneRects(root, phoneRects);
+        if (phoneRects.Count == 0 || !HasPhoneSceneIndicator(phoneRects))
+        {
+            return;
+        }
+
+        Vector2 referenceSize = Vector2.zero;
+        foreach (RectTransform rect in phoneRects)
+        {
+            PhoneBaseTransform baseTransform = GetBasePhoneTransform(rect);
+            if (baseTransform.Size.x * baseTransform.Size.y > referenceSize.x * referenceSize.y)
+            {
+                referenceSize = baseTransform.Size;
+            }
+        }
+
+        if (referenceSize.x <= 1f || referenceSize.y <= 1f)
+        {
+            referenceSize = new Vector2(310f, 665f);
+        }
+
+        float maxWidth = rootSize.x * 0.94f;
+        float maxHeight = rootSize.y * 0.94f;
+        float scale = Mathf.Min(maxWidth / referenceSize.x, maxHeight / referenceSize.y);
+        scale = Mathf.Max(0.01f, scale);
+
+        foreach (RectTransform rect in phoneRects)
+        {
+            PhoneBaseTransform baseTransform = GetBasePhoneTransform(rect);
+            rect.anchorMin = new Vector2(0.5f, 0.5f);
+            rect.anchorMax = new Vector2(0.5f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.anchoredPosition = baseTransform.AnchoredPosition * scale;
+            rect.sizeDelta = baseTransform.Size;
+            rect.localScale = new Vector3(scale, scale, 1f);
+        }
+    }
+
+    private static void CollectPhoneSceneRects(RectTransform parent, List<RectTransform> results)
+    {
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            RectTransform child = parent.GetChild(i) as RectTransform;
+            if (child == null)
+            {
+                continue;
+            }
+
+            if (LooksLikePhoneSceneRect(child))
+            {
+                results.Add(child);
+            }
+
+            CollectPhoneSceneRects(child, results);
+        }
+    }
+
+    private static bool LooksLikePhoneSceneRect(RectTransform rect)
+    {
+        string lowerName = rect.name.ToLowerInvariant();
+        if (lowerName == "safearearoot")
+        {
+            return false;
+        }
+
+        bool knownPhoneName =
+            lowerName == "background" ||
+            lowerName == "screen" ||
+            lowerName == "inputcode" ||
+            lowerName == "homescreen" ||
+            lowerName == "tarotscreen" ||
+            lowerName == "camerascanscreen" ||
+            lowerName == "successscreen" ||
+            lowerName == "errorscreen";
+
+        return knownPhoneName && LooksPhoneSized(rect);
+    }
+
+    private static bool HasPhoneSceneIndicator(List<RectTransform> phoneRects)
+    {
+        foreach (RectTransform rect in phoneRects)
+        {
+            string lowerName = rect.name.ToLowerInvariant();
+            if (lowerName == "screen" ||
+                lowerName == "inputcode" ||
+                lowerName == "homescreen" ||
+                lowerName == "tarotscreen" ||
+                lowerName == "camerascanscreen" ||
+                lowerName == "successscreen" ||
+                lowerName == "errorscreen")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static PhoneBaseTransform GetBasePhoneTransform(RectTransform rect)
+    {
+        int id = rect.GetInstanceID();
+        if (BasePhoneTransforms.TryGetValue(id, out PhoneBaseTransform baseTransform))
+        {
+            return baseTransform;
+        }
+
+        Vector2 size = rect.rect.size;
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            size = rect.sizeDelta;
+        }
+
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            size = new Vector2(310f, 665f);
+        }
+
+        baseTransform = new PhoneBaseTransform(size, rect.anchoredPosition);
+        BasePhoneTransforms[id] = baseTransform;
+        return baseTransform;
     }
 
     private static void NormalizeMainMenu(RectTransform root, Vector2 rootSize)
@@ -119,7 +246,7 @@ public class UniversalResponsiveUILayout : MonoBehaviour
 
     private static void NormalizePhoneScreen(RectTransform rect, Vector2 rootSize)
     {
-        if (!LooksLikePhoneScreen(rect) || rootSize.x <= 1f || rootSize.y <= 1f)
+        if (!LooksLikePhoneScreen(rect) || LooksLikePhoneSceneRect(rect) || rootSize.x <= 1f || rootSize.y <= 1f)
         {
             return;
         }
@@ -161,8 +288,42 @@ public class UniversalResponsiveUILayout : MonoBehaviour
                lowerName == "homescreen" ||
                lowerName == "tarotscreen" ||
                lowerName == "camerascanscreen" ||
+               lowerName == "inputcode" ||
                lowerName == "successscreen" ||
                lowerName == "errorscreen";
+    }
+
+    private static bool LooksPhoneSized(RectTransform rect)
+    {
+        Vector2 size = rect.rect.size;
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            size = rect.sizeDelta;
+        }
+
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            return false;
+        }
+
+        float shortSide = Mathf.Min(size.x, size.y);
+        float longSide = Mathf.Max(size.x, size.y);
+        float aspect = longSide / shortSide;
+        return shortSide >= 140f && shortSide <= 380f &&
+               longSide >= 300f && longSide <= 760f &&
+               aspect >= 1.6f && aspect <= 2.5f;
+    }
+
+    private readonly struct PhoneBaseTransform
+    {
+        public readonly Vector2 Size;
+        public readonly Vector2 AnchoredPosition;
+
+        public PhoneBaseTransform(Vector2 size, Vector2 anchoredPosition)
+        {
+            Size = size;
+            AnchoredPosition = anchoredPosition;
+        }
     }
 
     private static RectTransform FindDirectOrNestedChild(RectTransform root, string childName)

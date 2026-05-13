@@ -165,6 +165,12 @@ public static class MobileAutoLayoutBootstrapper
         }
 
         string objectName = child.name.ToLowerInvariant();
+        RectTransform rect = child as RectTransform;
+        if (rect != null && LooksLikePhoneSizedRect(rect) && IsPhoneUiContext(child))
+        {
+            return false;
+        }
+
         if (objectName.Contains("background") ||
             objectName.Contains("backdrop") ||
             objectName.Contains("fullbleed") ||
@@ -173,7 +179,6 @@ public static class MobileAutoLayoutBootstrapper
             return true;
         }
 
-        RectTransform rect = child as RectTransform;
         if (rect == null)
         {
             return false;
@@ -192,5 +197,58 @@ public static class MobileAutoLayoutBootstrapper
                           child.GetComponentInChildren<Selectable>(true) == null;
 
         return stretchesToCanvas && plainImage;
+    }
+
+    private static bool LooksLikePhoneSizedRect(RectTransform rect)
+    {
+        Vector2 size = rect.rect.size;
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            size = rect.sizeDelta;
+        }
+
+        if (size.x <= 1f || size.y <= 1f)
+        {
+            return false;
+        }
+
+        float shortSide = Mathf.Min(size.x, size.y);
+        float longSide = Mathf.Max(size.x, size.y);
+        float aspect = longSide / shortSide;
+        return shortSide >= 140f && shortSide <= 380f &&
+               longSide >= 300f && longSide <= 760f &&
+               aspect >= 1.6f && aspect <= 2.5f;
+    }
+
+    private static bool IsPhoneUiContext(Transform child)
+    {
+        Transform parent = child.parent;
+        if (parent == null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < parent.childCount; i++)
+        {
+            Transform sibling = parent.GetChild(i);
+            if (sibling == child)
+            {
+                continue;
+            }
+
+            string siblingName = sibling.name.ToLowerInvariant();
+            if (siblingName == "screen" ||
+                siblingName == "inputcode" ||
+                siblingName == "homescreen" ||
+                siblingName == "tarotscreen" ||
+                siblingName == "camerascanscreen" ||
+                siblingName == "successscreen" ||
+                siblingName == "errorscreen")
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
