@@ -20,6 +20,7 @@ public static class GameLocalization
         ["ПАУЗА"] = "PAUSE",
         ["Настройки"] = "Settings",
         ["Вернуться в игру"] = "Return to game",
+        ["Продолжить игру"] = "Continue game",
         ["Назад"] = "Back",
         ["Звук"] = "Sound",
         ["Музыка"] = "Music",
