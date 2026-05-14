@@ -299,8 +299,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 212.51, y: -169.97}
-  m_SizeDelta: {x: 424.99, y: 116.24}
+  m_AnchoredPosition: {x: 269.43, y: -206.18}
+  m_SizeDelta: {x: 538.87, y: 140.8249}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &25692818
 MonoBehaviour:
@@ -952,6 +952,115 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 275248915}
   m_CullTransparentMesh: 1
+--- !u!1 &329535329
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 329535333}
+  - component: {fileID: 329535331}
+  - component: {fileID: 329535332}
+  - component: {fileID: 329535330}
+  m_Layer: 3
+  m_Name: BackgroundVideo
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!328 &329535330
+VideoPlayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329535329}
+  m_Enabled: 1
+  m_VideoClip: {fileID: 0}
+  m_TargetCameraAlpha: 1
+  m_TargetCamera3DLayout: 0
+  m_TargetCamera: {fileID: 0}
+  m_TargetTexture: {fileID: 0}
+  m_TimeReference: 0
+  m_TargetMaterialRenderer: {fileID: 0}
+  m_TargetMaterialProperty: <noninit>
+  m_RenderMode: 4
+  m_AspectRatio: 2
+  m_DataSource: 0
+  m_TimeUpdateMode: 2
+  m_PlaybackSpeed: 1
+  m_AudioOutputMode: 2
+  m_TargetAudioSources:
+  - {fileID: 0}
+  m_DirectAudioVolumes:
+  - 1
+  m_Url: 
+  m_EnabledAudioTracks: 01
+  m_DirectAudioMutes: 00
+  m_ControlledAudioTrackCount: 1
+  m_PlayOnAwake: 1
+  m_SkipOnDrop: 1
+  m_Looping: 1
+  m_WaitForFirstFrame: 1
+  m_FrameReadyEventEnabled: 0
+  m_VideoShaders: []
+--- !u!222 &329535331
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329535329}
+  m_CullTransparentMesh: 1
+--- !u!114 &329535332
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329535329}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1344c3c82d62a2a41a3576d8abb8e3ea, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.RawImage
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 1
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Texture: {fileID: 8400000, guid: 838aac4cfaf0c6648870b73937a26a50, type: 2}
+  m_UVRect:
+    serializedVersion: 2
+    x: 0
+    y: 0
+    width: 1
+    height: 1
+--- !u!224 &329535333
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 329535329}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1923294275}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
+  m_AnchoredPosition: {x: 0.0025634766, y: 0}
+  m_SizeDelta: {x: 0, y: 0}
+  m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &345832798
 GameObject:
   m_ObjectHideFlags: 0
@@ -1434,6 +1543,115 @@ RectTransform:
   m_AnchorMax: {x: 0, y: 1}
   m_AnchoredPosition: {x: 262.09, y: -64.97}
   m_SizeDelta: {x: 517.58, y: 118.91}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!1 &420878013
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 420878017}
+  - component: {fileID: 420878015}
+  - component: {fileID: 420878016}
+  - component: {fileID: 420878014}
+  m_Layer: 3
+  m_Name: CharacterVideo
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!328 &420878014
+VideoPlayer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 420878013}
+  m_Enabled: 1
+  m_VideoClip: {fileID: 0}
+  m_TargetCameraAlpha: 1
+  m_TargetCamera3DLayout: 0
+  m_TargetCamera: {fileID: 0}
+  m_TargetTexture: {fileID: 0}
+  m_TimeReference: 0
+  m_TargetMaterialRenderer: {fileID: 0}
+  m_TargetMaterialProperty: <noninit>
+  m_RenderMode: 4
+  m_AspectRatio: 2
+  m_DataSource: 0
+  m_TimeUpdateMode: 2
+  m_PlaybackSpeed: 1
+  m_AudioOutputMode: 2
+  m_TargetAudioSources:
+  - {fileID: 0}
+  m_DirectAudioVolumes:
+  - 1
+  m_Url: 
+  m_EnabledAudioTracks: 01
+  m_DirectAudioMutes: 00
+  m_ControlledAudioTrackCount: 1
+  m_PlayOnAwake: 1
+  m_SkipOnDrop: 1
+  m_Looping: 1
+  m_WaitForFirstFrame: 1
+  m_FrameReadyEventEnabled: 0
+  m_VideoShaders: []
+--- !u!222 &420878015
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 420878013}
+  m_CullTransparentMesh: 1
+--- !u!114 &420878016
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 420878013}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1344c3c82d62a2a41a3576d8abb8e3ea, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.RawImage
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 1
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Texture: {fileID: 8400000, guid: 838aac4cfaf0c6648870b73937a26a50, type: 2}
+  m_UVRect:
+    serializedVersion: 2
+    x: 0
+    y: 0
+    width: 1
+    height: 1
+--- !u!224 &420878017
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 420878013}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1923294275}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 221.17, y: -469.9346}
+  m_SizeDelta: {x: 841.66, y: 2536.3694}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &428738503
 GameObject:
@@ -2338,8 +2556,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 212.48, y: -78}
-  m_SizeDelta: {x: 424.97, y: 116.24}
+  m_AnchoredPosition: {x: 269.43, y: -65.35501}
+  m_SizeDelta: {x: 538.87, y: 140.82}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &696982203
 MonoBehaviour:
@@ -2457,7 +2675,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -6.5399933, y: 0.9599991}
+  m_AnchoredPosition: {x: -6.5400085, y: 0.9599991}
   m_SizeDelta: {x: -74.12, y: -40.64}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &734374348
@@ -2634,8 +2852,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 114.822525, y: -345.20874}
-  m_SizeDelta: {x: 424.9849, y: 339.9413}
+  m_AnchoredPosition: {x: 57.872513, y: -400.2173}
+  m_SizeDelta: {x: 538.8848, y: 449.9583}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &796860291
 MonoBehaviour:
@@ -3293,8 +3511,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
   m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 212.5, y: -266}
-  m_SizeDelta: {x: 424.97, y: 116.2329}
+  m_AnchoredPosition: {x: 269.43, y: -347}
+  m_SizeDelta: {x: 538.87, y: 140.8249}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1128384655
 MonoBehaviour:
@@ -3897,7 +4115,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: -6.5399933, y: 0.9599991}
+  m_AnchoredPosition: {x: -6.5400085, y: 0.9599991}
   m_SizeDelta: {x: -74.12, y: -40.64}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1355911301
@@ -4083,7 +4301,17 @@ MonoBehaviour:
   dialogueBox: {fileID: 428738505}
   nameTag: {fileID: 1772044777}
   character: {fileID: 1842641708}
+  characterVideoImage: {fileID: 420878016}
+  characterVideoPlayer: {fileID: 420878014}
+  characterVideoResourcesFolder: CharacterVideo
+  loopCharacterVideo: 1
+  muteCharacterVideo: 1
   background: {fileID: 1933941595}
+  backgroundVideoImage: {fileID: 329535332}
+  backgroundVideoPlayer: {fileID: 329535330}
+  backgroundVideoResourcesFolder: BackgroundVideo
+  loopBackgroundVideo: 1
+  muteBackgroundVideo: 1
   useBackgroundFadeTransition: 1
   backgroundFadeOutDuration: 1
   backgroundFadeInDuration: 1
@@ -5041,8 +5269,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 221.17, y: -415.10126}
-  m_SizeDelta: {x: -442.33, y: -351.2642}
+  m_AnchoredPosition: {x: 134.1106, y: -389.06}
+  m_SizeDelta: {x: -268.2112, y: -79.876}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1842641708
 MonoBehaviour:
@@ -5531,7 +5759,9 @@ RectTransform:
   - {fileID: 1387595339}
   - {fileID: 1720147895}
   - {fileID: 1933941594}
+  - {fileID: 329535333}
   - {fileID: 1842641707}
+  - {fileID: 420878017}
   - {fileID: 796860290}
   - {fileID: 275248916}
   - {fileID: 760976276}

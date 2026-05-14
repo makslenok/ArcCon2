@@ -9,6 +9,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.Video;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
@@ -25,7 +26,19 @@ public class ScriptReader : MonoBehaviour
     public TMP_Text dialogueBox;
     public TMP_Text nameTag;
     public Image character;
+    [Header("Character Video (Optional)")]
+    [SerializeField] private RawImage characterVideoImage;
+    [SerializeField] private VideoPlayer characterVideoPlayer;
+    [SerializeField] private string characterVideoResourcesFolder = "CharacterVideo";
+    [SerializeField] private bool loopCharacterVideo = true;
+    [SerializeField] private bool muteCharacterVideo = true;
     public Image background;
+    [Header("Background Video (Optional)")]
+    [SerializeField] private RawImage backgroundVideoImage;
+    [SerializeField] private VideoPlayer backgroundVideoPlayer;
+    [SerializeField] private string backgroundVideoResourcesFolder = "BackgroundVideo";
+    [SerializeField] private bool loopBackgroundVideo = true;
+    [SerializeField] private bool muteBackgroundVideo = true;
 
     [Header("Background Transition")]
     [SerializeField] private bool useBackgroundFadeTransition = true;
@@ -121,6 +134,7 @@ public class ScriptReader : MonoBehaviour
     private bool _introAwaitingFirstTap;
     private bool _introAwaitingSecondTap;
     private bool _backgroundWasActiveBeforeIntro;
+    private bool _backgroundVideoWasActiveBeforeIntro;
     private bool _characterWasActiveBeforeIntro;
     private bool _dialogueRootWasActiveBeforeIntro;
     private bool _nameRootWasActiveBeforeIntro;
@@ -531,7 +545,12 @@ public class ScriptReader : MonoBehaviour
         if (charName == "None" || charName == "NoneHero" || charName == "Hidden")
         {
             StopCharacterFade();
+            StopCharacterVideo();
             character.gameObject.SetActive(false);
+            if (characterVideoImage != null)
+            {
+                characterVideoImage.gameObject.SetActive(false);
+            }
             nameTag.text = string.Empty;
             UpdateNameBoxVisibility(false);
             return;
@@ -540,8 +559,30 @@ public class ScriptReader : MonoBehaviour
         _useMirroredCharacterSide = alternateCharacterSide && (_visibleCharacterAppearCount % 2 == 1);
         _visibleCharacterAppearCount++;
 
-        character.gameObject.SetActive(true);
-        character.sprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
+        Sprite characterSprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
+        VideoClip characterVideo = LoadCharacterVideoClip(charName);
+
+        if (characterVideo != null && characterVideoPlayer != null && characterVideoImage != null)
+        {
+            character.gameObject.SetActive(false);
+            characterVideoImage.gameObject.SetActive(true);
+            characterVideoImage.texture = null;
+
+            characterVideoPlayer.playOnAwake = false;
+            characterVideoPlayer.isLooping = loopCharacterVideo;
+            characterVideoPlayer.renderMode = VideoRenderMode.APIOnly;
+            characterVideoPlayer.audioOutputMode = muteCharacterVideo ? VideoAudioOutputMode.None : VideoAudioOutputMode.Direct;
+            characterVideoPlayer.clip = characterVideo;
+            characterVideoPlayer.Prepare();
+            StartCoroutine(ApplyPreparedCharacterVideoCoroutine());
+        }
+        else
+        {
+            StopCharacterVideo();
+            character.gameObject.SetActive(true);
+            character.sprite = characterSprite;
+        }
+
         _responsiveStoryLayout?.Apply();
         nameTag.text = GameLocalization.CharacterName(charName);
         UpdateNameBoxVisibility(true);
@@ -597,6 +638,13 @@ public class ScriptReader : MonoBehaviour
             character.color = color;
         }
 
+        if (characterVideoImage != null)
+        {
+            Color videoColor = characterVideoImage.color;
+            videoColor.a = alpha;
+            characterVideoImage.color = videoColor;
+        }
+
         CanvasGroup nameGroup = EnsureNameBoxCanvasGroup();
         if (nameGroup != null)
         {
@@ -625,15 +673,22 @@ public class ScriptReader : MonoBehaviour
         _currentBackgroundName = backgroundName ?? string.Empty;
         SaveVisualState();
 
-        Sprite nextBackground = Resources.Load<Sprite>("Background/" + backgroundName);
-        if (nextBackground == null)
+        Sprite nextBackgroundSprite = Resources.Load<Sprite>("Background/" + backgroundName);
+        VideoClip nextBackgroundVideo = LoadBackgroundVideoClip(backgroundName);
+        if (nextBackgroundSprite == null && nextBackgroundVideo == null)
         {
             return;
         }
 
         if (!useBackgroundFadeTransition)
         {
-            background.sprite = nextBackground;
+            if (_backgroundFadeCoroutine != null)
+            {
+                StopCoroutine(_backgroundFadeCoroutine);
+                _backgroundFadeCoroutine = null;
+            }
+
+            StartCoroutine(ApplyBackgroundContentWithoutFade(nextBackgroundSprite, nextBackgroundVideo));
             return;
         }
 
@@ -644,15 +699,16 @@ public class ScriptReader : MonoBehaviour
             _isBackgroundTransitionRunning = false;
         }
 
-        _backgroundFadeCoroutine = StartCoroutine(ChangeBackgroundWithFadeCoroutine(nextBackground));
+        _backgroundFadeCoroutine = StartCoroutine(ChangeBackgroundWithFadeCoroutine(nextBackgroundSprite, nextBackgroundVideo));
     }
 
-    private IEnumerator ChangeBackgroundWithFadeCoroutine(Sprite nextBackground)
+    private IEnumerator ChangeBackgroundWithFadeCoroutine(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
     {
         _isBackgroundTransitionRunning = true;
         EnsureBackgroundFadeOverlay();
 
-        bool hasExistingBackground = background != null && background.sprite != null;
+        bool hasExistingBackground = (background != null && background.sprite != null) ||
+                                     (backgroundVideoImage != null && backgroundVideoImage.gameObject.activeSelf);
 
         if (hasExistingBackground)
         {
@@ -663,14 +719,96 @@ public class ScriptReader : MonoBehaviour
             SetOverlayAlpha(1f);
         }
 
-        if (background != null)
-        {
-            background.sprite = nextBackground;
-        }
+        yield return ApplyBackgroundContent(nextBackgroundSprite, nextBackgroundVideo);
 
         yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
         _backgroundFadeCoroutine = null;
         _isBackgroundTransitionRunning = false;
+    }
+
+    private IEnumerator ApplyBackgroundContentWithoutFade(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
+    {
+        _isBackgroundTransitionRunning = true;
+        yield return ApplyBackgroundContent(nextBackgroundSprite, nextBackgroundVideo);
+        _isBackgroundTransitionRunning = false;
+    }
+
+    private IEnumerator ApplyBackgroundContent(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
+    {
+        if (nextBackgroundVideo != null && backgroundVideoPlayer != null && backgroundVideoImage != null)
+        {
+            if (background != null)
+            {
+                background.gameObject.SetActive(false);
+            }
+
+            backgroundVideoImage.gameObject.SetActive(true);
+            backgroundVideoImage.texture = null;
+
+            backgroundVideoPlayer.playOnAwake = false;
+            backgroundVideoPlayer.isLooping = loopBackgroundVideo;
+            backgroundVideoPlayer.renderMode = VideoRenderMode.APIOnly;
+            backgroundVideoPlayer.audioOutputMode = muteBackgroundVideo ? VideoAudioOutputMode.None : VideoAudioOutputMode.Direct;
+            backgroundVideoPlayer.clip = nextBackgroundVideo;
+            backgroundVideoPlayer.Prepare();
+
+            float timeout = 1.5f;
+            float elapsed = 0f;
+            while (!backgroundVideoPlayer.isPrepared && elapsed < timeout)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            if (backgroundVideoPlayer.isPrepared)
+            {
+                backgroundVideoImage.texture = backgroundVideoPlayer.texture;
+            }
+
+            backgroundVideoPlayer.Play();
+            yield break;
+        }
+
+        StopBackgroundVideo();
+
+        if (background != null && nextBackgroundSprite != null)
+        {
+            background.sprite = nextBackgroundSprite;
+            background.gameObject.SetActive(true);
+        }
+    }
+
+    private VideoClip LoadBackgroundVideoClip(string backgroundName)
+    {
+        if (string.IsNullOrWhiteSpace(backgroundName))
+        {
+            return null;
+        }
+
+        string folder = string.IsNullOrWhiteSpace(backgroundVideoResourcesFolder)
+            ? "BackgroundVideo"
+            : backgroundVideoResourcesFolder.Trim().Trim('/');
+
+        return Resources.Load<VideoClip>($"{folder}/{backgroundName}");
+    }
+
+    private void StopBackgroundVideo()
+    {
+        if (backgroundVideoPlayer != null)
+        {
+            if (backgroundVideoPlayer.isPlaying)
+            {
+                backgroundVideoPlayer.Stop();
+            }
+
+            backgroundVideoPlayer.clip = null;
+        }
+
+        if (backgroundVideoImage != null)
+        {
+            backgroundVideoImage.texture = null;
+            backgroundVideoImage.gameObject.SetActive(false);
+        }
     }
 
     private IEnumerator StartupLoadingCoroutine(float holdDuration)
@@ -787,6 +925,7 @@ public class ScriptReader : MonoBehaviour
         if (!visible)
         {
             _backgroundWasActiveBeforeIntro = background != null && background.gameObject.activeSelf;
+            _backgroundVideoWasActiveBeforeIntro = backgroundVideoImage != null && backgroundVideoImage.gameObject.activeSelf;
             _characterWasActiveBeforeIntro = character != null && character.gameObject.activeSelf;
             _dialogueRootWasActiveBeforeIntro = dialogueTextBoxRoot != null && dialogueTextBoxRoot.activeSelf;
             _nameRootWasActiveBeforeIntro = nameBoxRoot != null && nameBoxRoot.activeSelf;
@@ -802,6 +941,14 @@ public class ScriptReader : MonoBehaviour
                 ? (_backgroundWasActiveBeforeIntro || background.sprite != null)
                 : false;
             background.gameObject.SetActive(shouldShow);
+        }
+
+        if (backgroundVideoImage != null)
+        {
+            bool shouldShowVideo = visible
+                ? (_backgroundVideoWasActiveBeforeIntro || backgroundVideoImage.texture != null)
+                : false;
+            backgroundVideoImage.gameObject.SetActive(shouldShowVideo);
         }
 
         if (character != null)
@@ -951,6 +1098,67 @@ public class ScriptReader : MonoBehaviour
         }
 
         return fallbackIfZero;
+    }
+
+    private VideoClip LoadCharacterVideoClip(string charName)
+    {
+        if (string.IsNullOrWhiteSpace(charName))
+        {
+            return null;
+        }
+
+        string folder = string.IsNullOrWhiteSpace(characterVideoResourcesFolder)
+            ? "CharacterVideo"
+            : characterVideoResourcesFolder.Trim().Trim('/');
+
+        return Resources.Load<VideoClip>($"{folder}/{charName}");
+    }
+
+    private void StopCharacterVideo()
+    {
+        if (characterVideoPlayer != null)
+        {
+            if (characterVideoPlayer.isPlaying)
+            {
+                characterVideoPlayer.Stop();
+            }
+
+            characterVideoPlayer.clip = null;
+        }
+
+        if (characterVideoImage != null)
+        {
+            characterVideoImage.texture = null;
+            characterVideoImage.gameObject.SetActive(false);
+        }
+    }
+
+    private IEnumerator ApplyPreparedCharacterVideoCoroutine()
+    {
+        if (characterVideoPlayer == null || characterVideoImage == null)
+        {
+            yield break;
+        }
+
+        float timeout = 1.5f;
+        float elapsed = 0f;
+        while (!characterVideoPlayer.isPrepared && elapsed < timeout)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
+        if (characterVideoPlayer == null || characterVideoImage == null)
+        {
+            yield break;
+        }
+
+        if (characterVideoPlayer.isPrepared)
+        {
+            characterVideoImage.texture = characterVideoPlayer.texture;
+        }
+
+        characterVideoPlayer.Play();
     }
 
     public void DisplayNextLine()
