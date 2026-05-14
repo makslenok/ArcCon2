@@ -18,6 +18,7 @@ using UnityEngine.InputSystem;
 /// </summary>
 public class ScriptReader : MonoBehaviour
 {
+    private const string ForceStartupFadeKey = "force_startup_fade_once";
     [SerializeField] private TextAsset _InkJsonFile;
     private Story _StoryScript;
 
@@ -25,6 +26,24 @@ public class ScriptReader : MonoBehaviour
     public TMP_Text nameTag;
     public Image character;
     public Image background;
+
+    [Header("Background Transition")]
+    [SerializeField] private bool useBackgroundFadeTransition = true;
+    [SerializeField] private float backgroundFadeOutDuration = 0.2f;
+    [SerializeField] private float backgroundFadeInDuration = 0.28f;
+    [SerializeField] private Color backgroundFadeColor = Color.black;
+    [SerializeField] private Image backgroundFadeOverlay;
+    [SerializeField] private bool showStartupLoadingScreen = true;
+    [SerializeField] private float startupLoadingHoldDuration = 0.8f;
+
+    [Header("Main Menu Intro Sequence")]
+    [SerializeField] private bool useMainMenuIntroSequence = true;
+    [SerializeField] private GameObject introVideoRoot;
+    [SerializeField] private GameObject introSecondTapOverlay;
+    [SerializeField] private float introShowDelay = 0.1f;
+    [SerializeField] private float introExitFadeOutDuration = 0.22f;
+    [SerializeField] private bool hideGameplayUiDuringIntro = true;
+    [SerializeField] private bool forceBlackCameraBackdropDuringIntro = true;
 
     [Header("Dialogue UI Split")]
     [SerializeField] private GameObject dialogueTextBoxRoot;
@@ -94,8 +113,21 @@ public class ScriptReader : MonoBehaviour
     private bool _isTyping;
     private string _currentTypingText = string.Empty;
     private Coroutine _dialogueResizeCoroutine;
+    private Coroutine _backgroundFadeCoroutine;
     private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _isPaused;
+    private bool _isBackgroundTransitionRunning;
+    private bool _isIntroSequenceRunning;
+    private bool _introAwaitingFirstTap;
+    private bool _introAwaitingSecondTap;
+    private bool _backgroundWasActiveBeforeIntro;
+    private bool _characterWasActiveBeforeIntro;
+    private bool _dialogueRootWasActiveBeforeIntro;
+    private bool _nameRootWasActiveBeforeIntro;
+    private bool _choicePanelWasActiveBeforeIntro;
+    private bool _phoneButtonWasActiveBeforeIntro;
+    private bool _pauseButtonWasActiveBeforeIntro;
+    private bool _statsWasActiveBeforeIntro;
     private bool _dialogueTextBoxWasActive;
     private bool _nameBoxWasActive;
     private bool _choicePanelWasActive;
@@ -132,10 +164,46 @@ public class ScriptReader : MonoBehaviour
     public bool UseMirroredCharacterSide => _useMirroredCharacterSide;
     public bool FlipCharacterOnMirroredSide => flipCharacterOnMirroredSide;
 
+    private void Awake()
+    {
+        if (forceBlackCameraBackdropDuringIntro)
+        {
+            ForceBlackCameraBackdrop();
+        }
+
+        if (!ShouldPrepareStartupBlackOverlay())
+        {
+            return;
+        }
+
+        EnsureBackgroundFadeOverlay();
+        SetOverlayAlpha(1f);
+        _isBackgroundTransitionRunning = true;
+    }
+
     private void Start()
     {
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
+
+        bool forceStartupFade = PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1;
+        if (forceStartupFade)
+        {
+            PlayerPrefs.DeleteKey(ForceStartupFadeKey);
+            PlayerPrefs.Save();
+        }
+
+        bool shouldShowStartupFade = showStartupLoadingScreen || forceStartupFade;
+        bool shouldRunMainMenuIntro = forceStartupFade && useMainMenuIntroSequence;
+        float startupHold = startupLoadingHoldDuration;
+        if (forceStartupFade && startupHold <= 0f)
+        {
+            startupHold = 0.8f;
+        }
+
+        EnsureBackgroundFadeOverlay();
+        SetOverlayAlpha(shouldShowStartupFade ? 1f : 0f);
+        _isBackgroundTransitionRunning = shouldShowStartupFade;
         _phoneReturnLabel = defaultPhoneReturnLabel;
         SetupPhoneButton();
         SetupPauseMenu();
@@ -147,6 +215,32 @@ public class ScriptReader : MonoBehaviour
         HideAllChoices();
         LoadStory();
         UpdateStatsUI();
+
+        if (shouldShowStartupFade)
+        {
+            if (shouldRunMainMenuIntro)
+            {
+                StartCoroutine(MainMenuIntroSequenceCoroutine(startupHold));
+            }
+            else
+            {
+                StartCoroutine(StartupLoadingCoroutine(startupHold));
+            }
+        }
+        else
+        {
+            _isBackgroundTransitionRunning = false;
+        }
+    }
+
+    private bool ShouldPrepareStartupBlackOverlay()
+    {
+        if (showStartupLoadingScreen)
+        {
+            return true;
+        }
+
+        return PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1;
     }
 
     private void OnDestroy()
@@ -156,7 +250,13 @@ public class ScriptReader : MonoBehaviour
 
     private void Update()
     {
-        if (_isPaused)
+        if (_isIntroSequenceRunning)
+        {
+            TryAdvanceIntroByTap();
+            return;
+        }
+
+        if (_isPaused || _isBackgroundTransitionRunning)
         {
             return;
         }
@@ -524,7 +624,333 @@ public class ScriptReader : MonoBehaviour
     {
         _currentBackgroundName = backgroundName ?? string.Empty;
         SaveVisualState();
-        background.sprite = Resources.Load<Sprite>("Background/" + backgroundName);
+
+        Sprite nextBackground = Resources.Load<Sprite>("Background/" + backgroundName);
+        if (nextBackground == null)
+        {
+            return;
+        }
+
+        if (!useBackgroundFadeTransition)
+        {
+            background.sprite = nextBackground;
+            return;
+        }
+
+        if (_backgroundFadeCoroutine != null)
+        {
+            StopCoroutine(_backgroundFadeCoroutine);
+            _backgroundFadeCoroutine = null;
+            _isBackgroundTransitionRunning = false;
+        }
+
+        _backgroundFadeCoroutine = StartCoroutine(ChangeBackgroundWithFadeCoroutine(nextBackground));
+    }
+
+    private IEnumerator ChangeBackgroundWithFadeCoroutine(Sprite nextBackground)
+    {
+        _isBackgroundTransitionRunning = true;
+        EnsureBackgroundFadeOverlay();
+
+        bool hasExistingBackground = background != null && background.sprite != null;
+
+        if (hasExistingBackground)
+        {
+            yield return FadeOverlayTo(1f, GetEffectiveFadeDuration(backgroundFadeOutDuration, 0.18f));
+        }
+        else
+        {
+            SetOverlayAlpha(1f);
+        }
+
+        if (background != null)
+        {
+            background.sprite = nextBackground;
+        }
+
+        yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
+        _backgroundFadeCoroutine = null;
+        _isBackgroundTransitionRunning = false;
+    }
+
+    private IEnumerator StartupLoadingCoroutine(float holdDuration)
+    {
+        float hold = Mathf.Max(0f, holdDuration);
+        if (hold > 0f)
+        {
+            yield return new WaitForSecondsRealtime(hold);
+        }
+
+        yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
+        _isBackgroundTransitionRunning = false;
+    }
+
+    private IEnumerator MainMenuIntroSequenceCoroutine(float startupHold)
+    {
+        _isBackgroundTransitionRunning = true;
+        _isIntroSequenceRunning = true;
+        _introAwaitingFirstTap = false;
+        _introAwaitingSecondTap = false;
+        SetGameplayUiVisibleForIntro(false);
+
+        if (introVideoRoot != null)
+        {
+            introVideoRoot.SetActive(false);
+        }
+
+        if (introSecondTapOverlay != null)
+        {
+            introSecondTapOverlay.SetActive(false);
+        }
+
+        float hold = Mathf.Max(0f, startupHold);
+        if (hold > 0f)
+        {
+            yield return new WaitForSecondsRealtime(hold);
+        }
+
+        if (introVideoRoot != null)
+        {
+            introVideoRoot.SetActive(true);
+        }
+
+        // Reveal the video by fading from black after it is already visible behind the overlay.
+        yield return FadeOverlayTo(0f, Mathf.Max(0f, backgroundFadeInDuration));
+
+        if (introShowDelay > 0f)
+        {
+            yield return new WaitForSecondsRealtime(introShowDelay);
+        }
+
+        _introAwaitingFirstTap = true;
+        _isBackgroundTransitionRunning = false;
+    }
+
+    private void TryAdvanceIntroByTap()
+    {
+        if (!IsContinuePressedThisFrame())
+        {
+            return;
+        }
+
+        if (_introAwaitingFirstTap)
+        {
+            _introAwaitingFirstTap = false;
+            _introAwaitingSecondTap = true;
+            if (introSecondTapOverlay != null)
+            {
+                introSecondTapOverlay.SetActive(true);
+            }
+            return;
+        }
+
+        if (_introAwaitingSecondTap)
+        {
+            _introAwaitingSecondTap = false;
+            StartCoroutine(FinishIntroAndStartGameCoroutine());
+        }
+    }
+
+    private IEnumerator FinishIntroAndStartGameCoroutine()
+    {
+        _isBackgroundTransitionRunning = true;
+
+        yield return FadeOverlayTo(1f, GetEffectiveFadeDuration(introExitFadeOutDuration, 0.2f));
+
+        if (introSecondTapOverlay != null)
+        {
+            introSecondTapOverlay.SetActive(false);
+        }
+
+        if (introVideoRoot != null)
+        {
+            introVideoRoot.SetActive(false);
+        }
+
+        // Restore gameplay visuals while still fully black to avoid one-frame flashes.
+        SetGameplayUiVisibleForIntro(true);
+        yield return null;
+
+        yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
+
+        _isIntroSequenceRunning = false;
+        _isBackgroundTransitionRunning = false;
+    }
+
+    private void SetGameplayUiVisibleForIntro(bool visible)
+    {
+        if (!hideGameplayUiDuringIntro)
+        {
+            return;
+        }
+
+        if (!visible)
+        {
+            _backgroundWasActiveBeforeIntro = background != null && background.gameObject.activeSelf;
+            _characterWasActiveBeforeIntro = character != null && character.gameObject.activeSelf;
+            _dialogueRootWasActiveBeforeIntro = dialogueTextBoxRoot != null && dialogueTextBoxRoot.activeSelf;
+            _nameRootWasActiveBeforeIntro = nameBoxRoot != null && nameBoxRoot.activeSelf;
+            _choicePanelWasActiveBeforeIntro = choicePanel != null && choicePanel.activeSelf;
+            _phoneButtonWasActiveBeforeIntro = openPhoneButton != null && openPhoneButton.gameObject.activeSelf;
+            _pauseButtonWasActiveBeforeIntro = pauseOpenButton != null && pauseOpenButton.gameObject.activeSelf;
+            _statsWasActiveBeforeIntro = statsText != null && statsText.gameObject.activeSelf;
+        }
+
+        if (background != null)
+        {
+            bool shouldShow = visible
+                ? (_backgroundWasActiveBeforeIntro || background.sprite != null)
+                : false;
+            background.gameObject.SetActive(shouldShow);
+        }
+
+        if (character != null)
+        {
+            character.gameObject.SetActive(visible ? _characterWasActiveBeforeIntro : false);
+        }
+
+        if (dialogueTextBoxRoot != null)
+        {
+            dialogueTextBoxRoot.SetActive(visible ? _dialogueRootWasActiveBeforeIntro : false);
+        }
+
+        if (nameBoxRoot != null)
+        {
+            nameBoxRoot.SetActive(visible ? _nameRootWasActiveBeforeIntro : false);
+        }
+
+        if (choicePanel != null)
+        {
+            choicePanel.SetActive(visible ? _choicePanelWasActiveBeforeIntro : false);
+        }
+
+        if (openPhoneButton != null)
+        {
+            openPhoneButton.gameObject.SetActive(visible ? _phoneButtonWasActiveBeforeIntro : false);
+        }
+
+        if (pauseOpenButton != null)
+        {
+            pauseOpenButton.gameObject.SetActive(visible ? _pauseButtonWasActiveBeforeIntro : false);
+        }
+
+        if (statsText != null)
+        {
+            statsText.gameObject.SetActive(visible ? _statsWasActiveBeforeIntro : false);
+        }
+    }
+
+    private void ForceBlackCameraBackdrop()
+    {
+        Camera[] cameras = FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < cameras.Length; i++)
+        {
+            Camera cam = cameras[i];
+            if (cam == null)
+            {
+                continue;
+            }
+
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
+        }
+    }
+
+    private void EnsureBackgroundFadeOverlay()
+    {
+        if (backgroundFadeOverlay != null)
+        {
+            backgroundFadeOverlay.transform.SetAsLastSibling();
+            return;
+        }
+
+        RectTransform parent = null;
+        if (background != null && background.rectTransform != null)
+        {
+            parent = background.rectTransform.parent as RectTransform;
+        }
+
+        if (parent == null)
+        {
+            Canvas canvas = GetComponentInParent<Canvas>();
+            if (canvas != null)
+            {
+                parent = canvas.transform as RectTransform;
+            }
+        }
+
+        if (parent == null)
+        {
+            return;
+        }
+
+        GameObject overlayObject = new GameObject("BackgroundFadeOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        overlayObject.transform.SetParent(parent, false);
+
+        RectTransform overlayRect = overlayObject.GetComponent<RectTransform>();
+        overlayRect.anchorMin = Vector2.zero;
+        overlayRect.anchorMax = Vector2.one;
+        overlayRect.offsetMin = Vector2.zero;
+        overlayRect.offsetMax = Vector2.zero;
+        overlayRect.SetAsLastSibling();
+
+        backgroundFadeOverlay = overlayObject.GetComponent<Image>();
+        backgroundFadeOverlay.raycastTarget = false;
+        backgroundFadeOverlay.color = new Color(backgroundFadeColor.r, backgroundFadeColor.g, backgroundFadeColor.b, 0f);
+        backgroundFadeOverlay.transform.SetAsLastSibling();
+    }
+
+    private IEnumerator FadeOverlayTo(float targetAlpha, float duration)
+    {
+        EnsureBackgroundFadeOverlay();
+        if (backgroundFadeOverlay == null)
+        {
+            yield break;
+        }
+
+        Color startColor = backgroundFadeOverlay.color;
+        float startAlpha = startColor.a;
+
+        if (duration <= 0f)
+        {
+            SetOverlayAlpha(targetAlpha);
+            yield break;
+        }
+
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float alpha = Mathf.Lerp(startAlpha, targetAlpha, t);
+            SetOverlayAlpha(alpha);
+            yield return null;
+        }
+
+        SetOverlayAlpha(targetAlpha);
+    }
+
+    private void SetOverlayAlpha(float alpha)
+    {
+        if (backgroundFadeOverlay == null)
+        {
+            return;
+        }
+
+        backgroundFadeOverlay.transform.SetAsLastSibling();
+        Color color = backgroundFadeColor;
+        color.a = Mathf.Clamp01(alpha);
+        backgroundFadeOverlay.color = color;
+    }
+
+    private float GetEffectiveFadeDuration(float configured, float fallbackIfZero)
+    {
+        if (configured > 0.001f)
+        {
+            return configured;
+        }
+
+        return fallbackIfZero;
     }
 
     public void DisplayNextLine()

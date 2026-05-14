@@ -1,10 +1,11 @@
 fileFormatVersion: 2
-guid: d5a865b0c9ae1497bac297106d6fd62f
+guid: 6e8b2816858a45c4ca39573557a40427
 TextureImporter:
   internalIDToNameTable:
   - first:
-      213: -5369003055402939341
-    second: MarkRoom_0
+      213: 7777991364625167393
+    second: "\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u041C\u0430\u0440\u043A\u0430
+      (2)_0"
   externalObjects: {}
   serializedVersion: 13
   mipmaps:
@@ -96,17 +97,31 @@ TextureImporter:
     ignorePlatformSupport: 0
     androidETC2FallbackOverride: 0
     forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
   spriteSheet:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: MarkRoom_0
+      name: "\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u041C\u0430\u0440\u043A\u0430
+        (2)_0"
       rect:
         serializedVersion: 2
         x: 0
         y: 0
-        width: 540
-        height: 960
+        width: 1440
+        height: 2161
       alignment: 0
       pivot: {x: 0, y: 0}
       border: {x: 0, y: 0, z: 0, w: 0}
@@ -115,8 +130,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: -1
       bones: []
-      spriteID: 33c88b4da287d75b0800000000000000
-      internalID: -5369003055402939341
+      spriteID: 124f982cfe9f0fb60800000000000000
+      internalID: 7777991364625167393
       vertices: []
       indices: 
       edges: []
@@ -135,7 +150,7 @@ TextureImporter:
     spriteCustomMetadata:
       entries: []
     nameFileIdTable:
-      MarkRoom_0: -5369003055402939341
+      "\u041A\u043E\u043C\u043D\u0430\u0442\u0430 \u041C\u0430\u0440\u043A\u0430 (2)_0": 7777991364625167393
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

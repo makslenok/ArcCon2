@@ -128,7 +128,7 @@ VAR ivan_trust = 0
 Оккультный хлам. Ладно, посмотрим.
 
 {StartMiniGame("PhoneGame")}
--> scene3_first_spread
+-> after_phonegame
 
 === after_phonegame ===
 -> scene3_first_spread
@@ -141,12 +141,12 @@ VAR ivan_trust = 0
 # phone_return:scene3_after_scan
 # phone_button:show
 (На экране появляется кнопка открытия телефона. Чтобы продолжить, нужно открыть приложение и нажать «Сканировать».)
+* [Ждать]
 -> scene3_wait_phone
 
 === scene3_wait_phone ===
 {Character("None")}
 (Откройте телефон и завершите сканирование, чтобы продолжить сюжет.)
-* [Ждать]
     -> scene3_wait_phone
 
 === scene3_after_scan ===
