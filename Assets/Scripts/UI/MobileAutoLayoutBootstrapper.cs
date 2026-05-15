@@ -94,7 +94,7 @@ public static class MobileAutoLayoutBootstrapper
                 settingsLayout = safeAreaRoot.gameObject.AddComponent<ResponsiveSettingsMenuLayout>();
             }
 
-            settingsLayout.Initialize(null);
+            settingsLayout.InitializeMainMenu();
         }
 
         GameLocalization.ApplyToScene();

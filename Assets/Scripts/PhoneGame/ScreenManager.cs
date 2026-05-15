@@ -191,7 +191,7 @@ public class ScreenManager : MonoBehaviour
         HideCodeInput();
         
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackReturnScene);
-        SceneManager.LoadScene(sceneName);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 
     private void OnErrorImageClick()

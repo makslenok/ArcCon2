@@ -203,10 +203,25 @@ public class UniversalResponsiveUILayout : MonoBehaviour
 
         buttons.Add(exit);
 
-        float buttonWidth = Mathf.Clamp(rootSize.x * 0.64f, 300f, 620f);
-        float buttonHeight = Mathf.Clamp(rootSize.y * 0.075f, 64f, 104f);
-        float gap = Mathf.Clamp(buttonHeight * 0.35f, 18f, 34f);
+        float referenceScale = Mathf.Max(0.55f, Mathf.Min(rootSize.x / 1080f, rootSize.y / 1920f));
+        float buttonWidth = Mathf.Min(rootSize.x * 0.72f, 620f * referenceScale);
+        float buttonHeight = Mathf.Min(rootSize.y * 0.085f, 132f * referenceScale);
+        float minButtonWidth = Mathf.Min(rootSize.x * 0.82f, 300f * referenceScale);
+        float minButtonHeight = 56f * referenceScale;
+        buttonWidth = Mathf.Max(minButtonWidth, buttonWidth);
+        buttonHeight = Mathf.Max(minButtonHeight, buttonHeight);
+
+        float gap = Mathf.Clamp(buttonHeight * 0.34f, 14f * referenceScale, 42f * referenceScale);
+        float maxStackHeight = rootSize.y * 0.72f;
         float totalHeight = (buttons.Count * buttonHeight) + ((buttons.Count - 1) * gap);
+        if (totalHeight > maxStackHeight)
+        {
+            float scale = maxStackHeight / totalHeight;
+            buttonHeight *= scale;
+            gap *= scale;
+            totalHeight = maxStackHeight;
+        }
+
         float startY = (totalHeight * 0.5f) - (buttonHeight * 0.5f);
 
         for (int i = 0; i < buttons.Count; i++)
@@ -223,8 +238,8 @@ public class UniversalResponsiveUILayout : MonoBehaviour
             if (label != null)
             {
                 label.enableAutoSizing = true;
-                label.fontSizeMin = Mathf.Max(18f, buttonHeight * 0.28f);
-                label.fontSizeMax = Mathf.Max(label.fontSizeMin, buttonHeight * 0.48f);
+                label.fontSizeMin = Mathf.Max(12f, buttonHeight * 0.26f);
+                label.fontSizeMax = Mathf.Max(label.fontSizeMin, buttonHeight * 0.5f);
                 label.alignment = TextAlignmentOptions.Center;
             }
         }

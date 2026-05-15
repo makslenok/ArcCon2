@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Загружает первый доступный слот сохранения из главного меню.
@@ -20,6 +19,6 @@ public class LoadGame : MonoBehaviour
         GameSaveSystem.SetActiveSaveSlot(slot);
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackSceneName, slot);
         GameSaveSystem.MarkLoadFromSave();
-        SceneManager.LoadScene(sceneName);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 }

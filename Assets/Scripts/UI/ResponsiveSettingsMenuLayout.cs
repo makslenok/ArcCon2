@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 [DisallowMultipleComponent]
@@ -13,6 +14,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     public const string MusicVolumeKey = "settings_music_volume";
 
     private const string TextPause = "\u041f\u0430\u0443\u0437\u0430";
+    private const string TextSettings = "\u041d\u0430\u0441\u0442\u0440\u043e\u0439\u043a\u0438";
     private const string TextContinue = "\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0438\u0433\u0440\u0443";
     private const string TextSound = "\u0417\u0432\u0443\u043a";
     private const string TextMusic = "\u041c\u0443\u0437\u044b\u043a\u0430";
@@ -20,8 +22,10 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private const string TextRussian = "\u0420\u0443\u0441\u0441\u043a\u0438\u0439";
     private const string TextMainMenu = "\u0413\u043b\u0430\u0432\u043d\u043e\u0435 \u043c\u0435\u043d\u044e";
     private const string UnifiedRootName = "UnifiedPauseMenu";
+    private const string SoundSourceMarker = "SettingsManagedSound";
 
     private static readonly HashSet<int> MusicSourceIds = new HashSet<int>();
+    private static readonly HashSet<int> SoundSourceIds = new HashSet<int>();
     private static TMP_FontAsset _titleFont;
     private static TMP_FontAsset _labelFont;
     private static Sprite _roundedSprite;
@@ -44,10 +48,14 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private Slider _soundSlider;
     private Slider _musicSlider;
     private ScriptReader _reader;
+    private Slider _draggedSlider;
+    private Button _mainMenuSettingsButton;
+    private bool _mainMenuMode;
 
     public void Initialize(ScriptReader reader)
     {
         _reader = reader;
+        _mainMenuMode = false;
         _root = transform as RectTransform;
         if (_reader == null)
         {
@@ -61,16 +69,36 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         GameLocalization.ApplyToScene();
     }
 
+    public void InitializeMainMenu()
+    {
+        _reader = null;
+        _mainMenuMode = true;
+        _root = transform as RectTransform;
+        EnsureBuilt();
+        ApplyValues();
+        ConfigureMainMenuSettingsButton();
+        CloseMainMenuSettings();
+        GameLocalization.ApplyToScene();
+    }
+
     private void OnEnable()
     {
         GameLocalization.LanguageChanged += HandleLanguageChanged;
-        if (_reader == null)
+        if (_reader == null && !_mainMenuMode)
         {
             return;
         }
 
         EnsureBuilt();
-        HideLegacyPauseChildren();
+        if (_mainMenuMode)
+        {
+            ConfigureMainMenuSettingsButton();
+        }
+        else
+        {
+            HideLegacyPauseChildren();
+        }
+
         ApplyValues();
         Apply();
     }
@@ -82,12 +110,18 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_reader == null)
+        if (_reader == null && !_mainMenuMode)
         {
             return;
         }
 
         Apply();
+        if (HandleOutsidePointerClose())
+        {
+            return;
+        }
+
+        HandleSliderPointerInput();
     }
 
     private void EnsureBuilt()
@@ -102,21 +136,32 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             return;
         }
 
-        GameObject menuObject = new GameObject(UnifiedRootName, typeof(RectTransform));
+        GameObject menuObject = new GameObject(UnifiedRootName, typeof(RectTransform), typeof(Image));
         _menuRoot = menuObject.GetComponent<RectTransform>();
         _menuRoot.SetParent(_root, false);
         StretchToParent(_menuRoot);
+        Image blocker = menuObject.GetComponent<Image>();
+        blocker.color = new Color(0f, 0f, 0f, 0.01f);
+        blocker.raycastTarget = true;
 
         _panel = CreateImage("PausePanel", _menuRoot, new Color(0.42f, 0.06f, 0.55f, 0.62f)).rectTransform;
         Image titlePlate = CreateImage("PauseTitlePlate", _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
-        _titleText = CreateLabel(TextPause, titlePlate.rectTransform, TextAlignmentOptions.Center, true);
+        _titleText = CreateLabel(_mainMenuMode ? TextSettings : TextPause, titlePlate.rectTransform, TextAlignmentOptions.Center, true);
 
-        _rows = new RectTransform[5];
-        _rows[0] = CreateButtonRow("ContinueRow", TextContinue, ContinueGame, out _continueLabel);
-        _rows[1] = CreateSliderRow("SoundRow", TextSound, out _soundSlider, OnSoundChanged, out _soundLabel);
-        _rows[2] = CreateSliderRow("MusicRow", TextMusic, out _musicSlider, OnMusicChanged, out _musicLabel);
-        _rows[3] = CreateLanguageRow();
-        _rows[4] = CreateButtonRow("MainMenuRow", TextMainMenu, GoToMainMenu, out _mainMenuLabel);
+        int rowOffset = _mainMenuMode ? 0 : 1;
+        _rows = new RectTransform[_mainMenuMode ? 3 : 5];
+        if (!_mainMenuMode)
+        {
+            _rows[0] = CreateButtonRow("ContinueRow", TextContinue, ContinueGame, out _continueLabel);
+        }
+
+        _rows[rowOffset] = CreateSliderRow("SoundRow", TextSound, out _soundSlider, OnSoundChanged, out _soundLabel);
+        _rows[rowOffset + 1] = CreateSliderRow("MusicRow", TextMusic, out _musicSlider, OnMusicChanged, out _musicLabel);
+        _rows[rowOffset + 2] = CreateLanguageRow();
+        if (!_mainMenuMode)
+        {
+            _rows[4] = CreateButtonRow("MainMenuRow", TextMainMenu, GoToMainMenu, out _mainMenuLabel);
+        }
     }
 
     private RectTransform CreateButtonRow(string name, string label, UnityEngine.Events.UnityAction action, out TMP_Text labelText)
@@ -159,6 +204,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         slider.fillRect = fill.rectTransform;
         slider.handleRect = handle.rectTransform;
         slider.targetGraphic = handle;
+        slider.navigation = new Navigation { mode = Navigation.Mode.None };
         slider.onValueChanged.AddListener(action);
         return image.rectTransform;
     }
@@ -291,8 +337,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             RectTransform fillArea = slider.transform.Find("FillArea") as RectTransform;
             StretchSliderArea(fillArea, Mathf.Clamp(rowHeight * 0.16f, 8f, 18f));
             ConfigureSliderFill(fillArea != null ? fillArea.Find("Fill") as RectTransform : null);
-            StretchSliderArea(slider.transform.Find("HandleSlideArea") as RectTransform, rowHeight * 0.72f);
-            ConfigureSliderHandle(slider.handleRect, rowHeight * 0.38f);
+            StretchSliderArea(slider.transform.Find("HandleSlideArea") as RectTransform, rowHeight * 0.36f);
+            ConfigureSliderHandle(slider.handleRect, rowHeight * 0.19f, 0f);
         }
 
         if (_languageDropdownPanel != null && row.name == "LanguageRow")
@@ -377,6 +423,156 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         ApplyAudioVolumes(GetSoundVolume(), value);
     }
 
+    private bool HandleOutsidePointerClose()
+    {
+        if (_panel == null || _menuRoot == null || !_menuRoot.gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        if (!TryGetPointerDownPosition(out Vector2 pointerPosition))
+        {
+            return false;
+        }
+
+        if (IsPointerOverRect(_panel, pointerPosition) ||
+            IsPointerOverRect(_languageDropdownPanel, pointerPosition))
+        {
+            return false;
+        }
+
+        if (_mainMenuMode)
+        {
+            CloseMainMenuSettings();
+        }
+        else if (_reader != null)
+        {
+            _reader.ClosePauseMenu();
+        }
+
+        _draggedSlider = null;
+        return true;
+    }
+
+    private void HandleSliderPointerInput()
+    {
+        bool pressedThisFrame = TryGetPointerDownPosition(out Vector2 pointerPosition);
+        bool isPressed = TryGetPressedPointerPosition(out pointerPosition);
+
+        if (!isPressed)
+        {
+            _draggedSlider = null;
+            return;
+        }
+
+        if (pressedThisFrame)
+        {
+            _draggedSlider = GetSliderUnderPointer(pointerPosition);
+        }
+
+        if (_draggedSlider != null)
+        {
+            SetSliderValueFromPointer(_draggedSlider, pointerPosition);
+        }
+    }
+
+    private static bool TryGetPointerDownPosition(out Vector2 pointerPosition)
+    {
+        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
+        {
+            pointerPosition = Mouse.current.position.ReadValue();
+            return true;
+        }
+
+        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+        {
+            pointerPosition = Touchscreen.current.primaryTouch.position.ReadValue();
+            return true;
+        }
+
+        pointerPosition = Vector2.zero;
+        return false;
+    }
+
+    private static bool TryGetPressedPointerPosition(out Vector2 pointerPosition)
+    {
+        if (Mouse.current != null && Mouse.current.leftButton.isPressed)
+        {
+            pointerPosition = Mouse.current.position.ReadValue();
+            return true;
+        }
+
+        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed)
+        {
+            pointerPosition = Touchscreen.current.primaryTouch.position.ReadValue();
+            return true;
+        }
+
+        pointerPosition = Vector2.zero;
+        return false;
+    }
+
+    private Slider GetSliderUnderPointer(Vector2 pointerPosition)
+    {
+        if (IsPointerOverSlider(_soundSlider, pointerPosition))
+        {
+            return _soundSlider;
+        }
+
+        if (IsPointerOverSlider(_musicSlider, pointerPosition))
+        {
+            return _musicSlider;
+        }
+
+        return null;
+    }
+
+    private bool IsPointerOverSlider(Slider slider, Vector2 pointerPosition)
+    {
+        if (slider == null || !slider.gameObject.activeInHierarchy || !slider.interactable)
+        {
+            return false;
+        }
+
+        RectTransform rect = slider.transform as RectTransform;
+        return IsPointerOverRect(rect, pointerPosition);
+    }
+
+    private void SetSliderValueFromPointer(Slider slider, Vector2 pointerPosition)
+    {
+        RectTransform rect = slider.transform as RectTransform;
+        if (rect == null || rect.rect.width <= 0f)
+        {
+            return;
+        }
+
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, pointerPosition, GetEventCamera(rect), out Vector2 localPoint))
+        {
+            return;
+        }
+
+        float normalized = Mathf.Clamp01((localPoint.x - rect.rect.xMin) / rect.rect.width);
+        slider.value = Mathf.Lerp(slider.minValue, slider.maxValue, normalized);
+    }
+
+    private static Camera GetEventCamera(RectTransform rect)
+    {
+        Canvas canvas = rect != null ? rect.GetComponentInParent<Canvas>() : null;
+        if (canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay)
+        {
+            return null;
+        }
+
+        return canvas.worldCamera;
+    }
+
+    private static bool IsPointerOverRect(RectTransform rect, Vector2 pointerPosition)
+    {
+        return rect != null &&
+               rect.gameObject.activeInHierarchy &&
+               RectTransformUtility.RectangleContainsScreenPoint(rect, pointerPosition, GetEventCamera(rect));
+    }
+
     public static void RegisterMusicSource(AudioSource source)
     {
         if (source == null)
@@ -386,6 +582,25 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
         MusicSourceIds.Add(source.GetInstanceID());
         source.volume = Mathf.Clamp01(GetMusicVolume());
+    }
+
+    public static AudioSource PlaySoundClip(AudioClip clip, Vector3 position)
+    {
+        if (clip == null)
+        {
+            return null;
+        }
+
+        GameObject soundObject = new GameObject(SoundSourceMarker);
+        soundObject.transform.position = position;
+        AudioSource source = soundObject.AddComponent<AudioSource>();
+        SoundSourceIds.Add(source.GetInstanceID());
+        source.clip = clip;
+        source.spatialBlend = 0f;
+        source.volume = Mathf.Clamp01(GetSoundVolume());
+        source.Play();
+        Destroy(soundObject, clip.length + 0.1f);
+        return source;
     }
 
     public static float GetSoundVolume()
@@ -408,8 +623,31 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
                 continue;
             }
 
-            source.volume = IsMusicSource(source) ? musicVolume : soundVolume;
+            if (IsMusicSource(source))
+            {
+                source.volume = musicVolume;
+            }
+            else if (IsSoundSource(source))
+            {
+                source.volume = soundVolume;
+            }
         }
+    }
+
+    private static bool IsSoundSource(AudioSource source)
+    {
+        if (source == null)
+        {
+            return false;
+        }
+
+        if (SoundSourceIds.Contains(source.GetInstanceID()))
+        {
+            return true;
+        }
+
+        string objectName = source.gameObject != null ? source.gameObject.name : string.Empty;
+        return objectName.Contains(SoundSourceMarker);
     }
 
     private static bool IsMusicSource(AudioSource source)
@@ -428,6 +666,12 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         string objectName = source.gameObject != null ? source.gameObject.name.ToLowerInvariant() : string.Empty;
         string clipName = source.clip != null ? source.clip.name.ToLowerInvariant() : string.Empty;
         string combined = sourceName + " " + objectName + " " + clipName;
+
+        if (source.playOnAwake && source.GetComponent<Camera>() != null)
+        {
+            return true;
+        }
+
         return combined.Contains("music")
             || combined.Contains("bgm")
             || combined.Contains("theme")
@@ -465,7 +709,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
     private void UpdateLocalizedLabels()
     {
-        SetLabelText(_titleText, TextPause);
+        SetLabelText(_titleText, _mainMenuMode ? TextSettings : TextPause);
         SetLabelText(_continueLabel, TextContinue);
         SetLabelText(_soundLabel, TextSound);
         SetLabelText(_musicLabel, TextMusic);
@@ -492,6 +736,61 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
                 ? "Deutsch"
                 : GameLocalization.IsEnglish ? "English" : TextRussian;
         }
+    }
+
+    private void ConfigureMainMenuSettingsButton()
+    {
+        if (!_mainMenuMode || _root == null)
+        {
+            return;
+        }
+
+        Button button = _mainMenuSettingsButton != null
+            ? _mainMenuSettingsButton
+            : FindDescendant(_root, "Setting")?.GetComponent<Button>() ??
+              FindDescendant(_root, "Settings")?.GetComponent<Button>() ??
+              FindDescendant(_root, "Setings")?.GetComponent<Button>();
+
+        if (button == null)
+        {
+            return;
+        }
+
+        if (_mainMenuSettingsButton == button)
+        {
+            return;
+        }
+
+        _mainMenuSettingsButton = button;
+        _mainMenuSettingsButton.onClick.AddListener(OpenMainMenuSettings);
+    }
+
+    private void OpenMainMenuSettings()
+    {
+        EnsureBuilt();
+        ApplyValues();
+        if (_menuRoot != null)
+        {
+            _menuRoot.gameObject.SetActive(true);
+            _menuRoot.SetAsLastSibling();
+        }
+
+        Apply();
+    }
+
+    private void CloseMainMenuSettings()
+    {
+        if (_languageDropdownPanel != null)
+        {
+            _languageDropdownPanel.gameObject.SetActive(false);
+        }
+
+        if (_menuRoot != null)
+        {
+            _menuRoot.gameObject.SetActive(false);
+        }
+
+        _draggedSlider = null;
     }
 
     private static void SetLabelText(TMP_Text label, string key)
@@ -603,12 +902,16 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             return;
         }
 
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = Vector2.zero;
         rect.localScale = Vector3.one;
     }
 
-    private static void ConfigureSliderHandle(RectTransform handle, float size)
+    private static void ConfigureSliderHandle(RectTransform handle, float width, float height)
     {
         if (handle == null)
         {
@@ -616,7 +919,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         }
 
         handle.pivot = new Vector2(0.5f, 0.5f);
-        handle.sizeDelta = new Vector2(size, size);
+        handle.sizeDelta = new Vector2(width, height);
         handle.localScale = Vector3.one;
         TMP_Text handleText = handle.GetComponent<TMP_Text>();
         if (handleText != null)
@@ -745,5 +1048,35 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
         _labelFont = Resources.Load<TMP_FontAsset>("Fonts & Materials/Comorant/Montserrat-Regular SDF");
         return _labelFont != null ? _labelFont : fallback;
+    }
+
+    private static RectTransform FindDescendant(RectTransform root, string name)
+    {
+        if (root == null)
+        {
+            return null;
+        }
+
+        for (int i = 0; i < root.childCount; i++)
+        {
+            RectTransform child = root.GetChild(i) as RectTransform;
+            if (child == null)
+            {
+                continue;
+            }
+
+            if (child.name == name)
+            {
+                return child;
+            }
+
+            RectTransform nested = FindDescendant(child, name);
+            if (nested != null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 }

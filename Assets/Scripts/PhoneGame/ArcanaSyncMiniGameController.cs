@@ -175,7 +175,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     public void ReturnToStory()
     {
         string storyScene = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
-        SceneManager.LoadScene(storyScene);
+        SceneTransitionFader.LoadScene(storyScene);
     }
 
     private void BindButtons()

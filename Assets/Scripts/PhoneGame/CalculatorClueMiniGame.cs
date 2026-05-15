@@ -187,7 +187,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
     public void ReturnToStory()
     {
         string targetScene = GameSaveSystem.GetSavedSceneName(returnSceneName);
-        SceneManager.LoadScene(targetScene);
+        SceneTransitionFader.LoadScene(targetScene);
     }
 
     private void OnSolved()

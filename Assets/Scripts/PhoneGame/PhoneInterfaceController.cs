@@ -145,7 +145,7 @@ public class PhoneInterfaceController : MonoBehaviour
     public void ReturnToStory()
     {
         string storyScene = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
-        SceneManager.LoadScene(storyScene);
+        SceneTransitionFader.LoadScene(storyScene);
     }
 
     public void RunPreparedScan()

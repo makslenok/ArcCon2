@@ -6,7 +6,6 @@ using System.Text.RegularExpressions;
 using Ink.Runtime;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using UnityEngine.Video;
@@ -20,6 +19,7 @@ using UnityEngine.InputSystem;
 public class ScriptReader : MonoBehaviour
 {
     private const string ForceStartupFadeKey = "force_startup_fade_once";
+    private const string ChapterIntroShownKey = "chapter_intro_shown_1";
     [SerializeField] private TextAsset _InkJsonFile;
     private Story _StoryScript;
 
@@ -63,7 +63,6 @@ public class ScriptReader : MonoBehaviour
     [SerializeField] private GameObject nameBoxRoot;
     [SerializeField] private bool hideNameBoxForNarration = true;
     [SerializeField] private bool stickNameBoxToDialogueTextBox = true;
-    [SerializeField] private float nameBoxTopOffset = 8f;
     [SerializeField] private bool keepNameBoxXPosition = true;
 
     [Header("Character Presentation")]
@@ -130,6 +129,7 @@ public class ScriptReader : MonoBehaviour
     private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _isPaused;
     private bool _isBackgroundTransitionRunning;
+    private float _backgroundTransitionStartedRealtime;
     private bool _isIntroSequenceRunning;
     private bool _introAwaitingFirstTap;
     private bool _introAwaitingSecondTap;
@@ -180,6 +180,11 @@ public class ScriptReader : MonoBehaviour
 
     private void Awake()
     {
+        if (!ShouldRunStartupIntro())
+        {
+            DestroyIntroVideoAfterShow();
+        }
+
         if (forceBlackCameraBackdropDuringIntro)
         {
             ForceBlackCameraBackdrop();
@@ -192,7 +197,7 @@ public class ScriptReader : MonoBehaviour
 
         EnsureBackgroundFadeOverlay();
         SetOverlayAlpha(1f);
-        _isBackgroundTransitionRunning = true;
+        SetBackgroundTransitionRunning(true);
     }
 
     private void Start()
@@ -208,7 +213,7 @@ public class ScriptReader : MonoBehaviour
         }
 
         bool shouldShowStartupFade = showStartupLoadingScreen || forceStartupFade;
-        bool shouldRunMainMenuIntro = forceStartupFade && useMainMenuIntroSequence;
+        bool shouldRunMainMenuIntro = ShouldRunStartupIntro(forceStartupFade);
         float startupHold = startupLoadingHoldDuration;
         if (forceStartupFade && startupHold <= 0f)
         {
@@ -217,7 +222,7 @@ public class ScriptReader : MonoBehaviour
 
         EnsureBackgroundFadeOverlay();
         SetOverlayAlpha(shouldShowStartupFade ? 1f : 0f);
-        _isBackgroundTransitionRunning = shouldShowStartupFade;
+        SetBackgroundTransitionRunning(shouldShowStartupFade);
         _phoneReturnLabel = defaultPhoneReturnLabel;
         SetupPhoneButton();
         SetupPauseMenu();
@@ -243,7 +248,7 @@ public class ScriptReader : MonoBehaviour
         }
         else
         {
-            _isBackgroundTransitionRunning = false;
+            SetBackgroundTransitionRunning(false);
         }
     }
 
@@ -257,6 +262,18 @@ public class ScriptReader : MonoBehaviour
         return PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1;
     }
 
+    private bool ShouldRunStartupIntro()
+    {
+        return ShouldRunStartupIntro(PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1);
+    }
+
+    private bool ShouldRunStartupIntro(bool forceStartupFade)
+    {
+        return forceStartupFade &&
+               useMainMenuIntroSequence &&
+               PlayerPrefs.GetInt(ChapterIntroShownKey, 0) == 0;
+    }
+
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
@@ -266,11 +283,12 @@ public class ScriptReader : MonoBehaviour
     {
         if (_isIntroSequenceRunning)
         {
+            LayoutIntroToSafeArea();
             TryAdvanceIntroByTap();
             return;
         }
 
-        if (_isPaused || _isBackgroundTransitionRunning)
+        if (_isPaused)
         {
             return;
         }
@@ -306,65 +324,101 @@ public class ScriptReader : MonoBehaviour
         }
     }
 
+    private void LateUpdate()
+    {
+        if (_isPaused)
+        {
+            HideGameplayUiForPause();
+        }
+    }
+
     private bool IsPointerOverUI()
     {
-        if (EventSystem.current == null)
+        Vector2 pointerPosition = GetPointerScreenPosition();
+
+        if (IsPointerOverButton(pauseOpenButton, pointerPosition) ||
+            IsPointerOverButton(openPhoneButton, pointerPosition))
         {
-            return false;
+            return true;
         }
 
-        PointerEventData pointerData = new PointerEventData(EventSystem.current)
+        if (_isShowingChoices &&
+            (IsPointerOverButton(choiceButton1, pointerPosition) ||
+             IsPointerOverButton(choiceButton2, pointerPosition) ||
+             IsPointerOverButton(choiceButton3, pointerPosition)))
         {
-            position = GetPointerScreenPosition()
-        };
+            return true;
+        }
 
-        List<RaycastResult> raycastResults = new List<RaycastResult>();
-        EventSystem.current.RaycastAll(pointerData, raycastResults);
-        foreach (RaycastResult result in raycastResults)
+        if (IsPointerOverActiveRoot(pauseMenuRoot, pointerPosition) ||
+            IsPointerOverActiveRoot(saveLoadMenuRoot, pointerPosition))
         {
-            if (result.gameObject == null)
-            {
-                continue;
-            }
-
-            Button button = result.gameObject.GetComponentInParent<Button>();
-            if (ShouldBlockContinueForButton(button))
-            {
-                return true;
-            }
+            return true;
         }
 
         return false;
     }
 
-    private bool ShouldBlockContinueForButton(Button button)
+    private bool IsPointerOverButton(Button button, Vector2 pointerPosition)
     {
         if (button == null || !button.IsActive() || !button.IsInteractable())
         {
             return false;
         }
 
-        if (button == pauseOpenButton || button == openPhoneButton)
+        return IsPointerOverRect(button.transform as RectTransform, pointerPosition);
+    }
+
+    private bool IsPointerOverActiveRoot(GameObject root, Vector2 pointerPosition)
+    {
+        if (root == null || !root.activeInHierarchy)
         {
-            return true;
+            return false;
         }
 
-        if (_isShowingChoices && (button == choiceButton1 || button == choiceButton2 || button == choiceButton3))
+        return IsPointerOverRect(root.transform as RectTransform, pointerPosition);
+    }
+
+    private bool IsPointerOverRect(RectTransform rect, Vector2 pointerPosition)
+    {
+        if (rect == null)
         {
-            return true;
+            return false;
         }
 
-        if (pauseMenuRoot != null && pauseMenuRoot.activeInHierarchy && button.transform.IsChildOf(pauseMenuRoot.transform))
+        Canvas canvas = rect.GetComponentInParent<Canvas>();
+        Camera eventCamera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
+            ? canvas.worldCamera
+            : null;
+        return RectTransformUtility.RectangleContainsScreenPoint(rect, pointerPosition, eventCamera);
+    }
+
+    private void SetBackgroundTransitionRunning(bool running)
+    {
+        _isBackgroundTransitionRunning = running;
+        if (running)
         {
-            return true;
+            _backgroundTransitionStartedRealtime = Time.realtimeSinceStartup;
+        }
+    }
+
+    private void RefreshBackgroundTransitionGuard()
+    {
+        if (!_isBackgroundTransitionRunning)
+        {
+            return;
         }
 
-        if (saveLoadMenuRoot != null && saveLoadMenuRoot.activeInHierarchy && button.transform.IsChildOf(saveLoadMenuRoot.transform))
+        if (backgroundFadeOverlay != null && backgroundFadeOverlay.color.a <= 0.01f)
         {
-            return true;
+            SetBackgroundTransitionRunning(false);
+            return;
         }
 
-        return false;
+        if (Time.realtimeSinceStartup - _backgroundTransitionStartedRealtime > 8f)
+        {
+            SetBackgroundTransitionRunning(false);
+        }
     }
 
     private Vector2 GetPointerScreenPosition()
@@ -696,7 +750,7 @@ public class ScriptReader : MonoBehaviour
         {
             StopCoroutine(_backgroundFadeCoroutine);
             _backgroundFadeCoroutine = null;
-            _isBackgroundTransitionRunning = false;
+            SetBackgroundTransitionRunning(false);
         }
 
         _backgroundFadeCoroutine = StartCoroutine(ChangeBackgroundWithFadeCoroutine(nextBackgroundSprite, nextBackgroundVideo));
@@ -704,7 +758,7 @@ public class ScriptReader : MonoBehaviour
 
     private IEnumerator ChangeBackgroundWithFadeCoroutine(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
     {
-        _isBackgroundTransitionRunning = true;
+        SetBackgroundTransitionRunning(true);
         EnsureBackgroundFadeOverlay();
 
         bool hasExistingBackground = (background != null && background.sprite != null) ||
@@ -723,14 +777,14 @@ public class ScriptReader : MonoBehaviour
 
         yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
         _backgroundFadeCoroutine = null;
-        _isBackgroundTransitionRunning = false;
+        SetBackgroundTransitionRunning(false);
     }
 
     private IEnumerator ApplyBackgroundContentWithoutFade(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
     {
-        _isBackgroundTransitionRunning = true;
+        SetBackgroundTransitionRunning(true);
         yield return ApplyBackgroundContent(nextBackgroundSprite, nextBackgroundVideo);
-        _isBackgroundTransitionRunning = false;
+        SetBackgroundTransitionRunning(false);
     }
 
     private IEnumerator ApplyBackgroundContent(Sprite nextBackgroundSprite, VideoClip nextBackgroundVideo)
@@ -820,19 +874,27 @@ public class ScriptReader : MonoBehaviour
         }
 
         yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
-        _isBackgroundTransitionRunning = false;
+        SetBackgroundTransitionRunning(false);
     }
 
     private IEnumerator MainMenuIntroSequenceCoroutine(float startupHold)
     {
-        _isBackgroundTransitionRunning = true;
+        SetBackgroundTransitionRunning(true);
         _isIntroSequenceRunning = true;
         _introAwaitingFirstTap = false;
         _introAwaitingSecondTap = false;
+        PlayerPrefs.SetInt(ChapterIntroShownKey, 1);
+        PlayerPrefs.Save();
         SetGameplayUiVisibleForIntro(false);
 
         if (introVideoRoot != null)
         {
+            VideoPlayer introVideoPlayer = introVideoRoot.GetComponent<VideoPlayer>();
+            if (introVideoPlayer != null && introVideoPlayer.isPlaying)
+            {
+                introVideoPlayer.Stop();
+            }
+
             introVideoRoot.SetActive(false);
         }
 
@@ -850,6 +912,9 @@ public class ScriptReader : MonoBehaviour
         if (introVideoRoot != null)
         {
             introVideoRoot.SetActive(true);
+            LayoutIntroToSafeArea();
+            yield return null;
+            LayoutIntroToSafeArea();
         }
 
         // Reveal the video by fading from black after it is already visible behind the overlay.
@@ -861,7 +926,7 @@ public class ScriptReader : MonoBehaviour
         }
 
         _introAwaitingFirstTap = true;
-        _isBackgroundTransitionRunning = false;
+        SetBackgroundTransitionRunning(false);
     }
 
     private void TryAdvanceIntroByTap()
@@ -878,6 +943,7 @@ public class ScriptReader : MonoBehaviour
             if (introSecondTapOverlay != null)
             {
                 introSecondTapOverlay.SetActive(true);
+                LayoutIntroToSafeArea();
             }
             return;
         }
@@ -891,7 +957,7 @@ public class ScriptReader : MonoBehaviour
 
     private IEnumerator FinishIntroAndStartGameCoroutine()
     {
-        _isBackgroundTransitionRunning = true;
+        SetBackgroundTransitionRunning(true);
 
         yield return FadeOverlayTo(1f, GetEffectiveFadeDuration(introExitFadeOutDuration, 0.2f));
 
@@ -900,10 +966,7 @@ public class ScriptReader : MonoBehaviour
             introSecondTapOverlay.SetActive(false);
         }
 
-        if (introVideoRoot != null)
-        {
-            introVideoRoot.SetActive(false);
-        }
+        DestroyIntroVideoAfterShow();
 
         // Restore gameplay visuals while still fully black to avoid one-frame flashes.
         SetGameplayUiVisibleForIntro(true);
@@ -912,7 +975,189 @@ public class ScriptReader : MonoBehaviour
         yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
 
         _isIntroSequenceRunning = false;
-        _isBackgroundTransitionRunning = false;
+        SetBackgroundTransitionRunning(false);
+    }
+
+    private void DestroyIntroVideoAfterShow()
+    {
+        Texture introTexture = null;
+
+        if (introVideoRoot != null)
+        {
+            RawImage introRawImage = introVideoRoot.GetComponent<RawImage>();
+            if (introRawImage != null)
+            {
+                introTexture = introRawImage.texture;
+                introRawImage.texture = null;
+            }
+
+            VideoPlayer introVideoPlayer = introVideoRoot.GetComponent<VideoPlayer>();
+            if (introVideoPlayer != null)
+            {
+                if (introVideoPlayer.isPlaying)
+                {
+                    introVideoPlayer.Stop();
+                }
+
+                introVideoPlayer.clip = null;
+                introVideoPlayer.targetTexture = null;
+            }
+        }
+
+        if (backgroundVideoImage != null && introTexture != null && backgroundVideoImage.texture == introTexture)
+        {
+            backgroundVideoImage.texture = null;
+            backgroundVideoImage.gameObject.SetActive(false);
+            _backgroundVideoWasActiveBeforeIntro = false;
+        }
+
+        if (introVideoRoot != null)
+        {
+            introVideoRoot.SetActive(false);
+            Destroy(introVideoRoot);
+            introVideoRoot = null;
+            introSecondTapOverlay = null;
+            return;
+        }
+
+        if (introSecondTapOverlay != null)
+        {
+            introSecondTapOverlay.SetActive(false);
+            Destroy(introSecondTapOverlay);
+            introSecondTapOverlay = null;
+        }
+    }
+
+    private void LayoutIntroToSafeArea()
+    {
+        GameObject target = introVideoRoot != null ? introVideoRoot : introSecondTapOverlay;
+        if (target == null)
+        {
+            return;
+        }
+
+        RectTransform rect = target.transform as RectTransform;
+        RectTransform parent = rect != null ? rect.parent as RectTransform : null;
+        Canvas canvas = rect != null ? rect.GetComponentInParent<Canvas>() : null;
+        RectTransform canvasRect = canvas != null ? canvas.transform as RectTransform : null;
+        if (rect == null || parent == null || canvasRect == null)
+        {
+            return;
+        }
+
+        float aspect = GetIntroAspect(target);
+        Vector2 safeSize = GetSafeAreaCanvasSize(canvasRect);
+        if (safeSize.x <= 1f || safeSize.y <= 1f)
+        {
+            safeSize = canvasRect.rect.size;
+        }
+
+        float height = safeSize.y;
+        float width = height * aspect;
+        if (width > safeSize.x)
+        {
+            width = safeSize.x;
+            height = width / aspect;
+        }
+
+        Camera eventCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, Screen.safeArea.center, eventCamera, out Vector2 localCenter))
+        {
+            localCenter = Vector2.zero;
+        }
+
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = localCenter;
+        rect.sizeDelta = new Vector2(width, height);
+        rect.localScale = Vector3.one;
+        ApplyIntroGraphicAspect(target);
+
+        if (introSecondTapOverlay != null && introSecondTapOverlay != target)
+        {
+            RectTransform overlayRect = introSecondTapOverlay.transform as RectTransform;
+            if (overlayRect != null)
+            {
+                overlayRect.anchorMin = Vector2.zero;
+                overlayRect.anchorMax = Vector2.one;
+                overlayRect.offsetMin = Vector2.zero;
+                overlayRect.offsetMax = Vector2.zero;
+                overlayRect.pivot = new Vector2(0.5f, 0.5f);
+                overlayRect.localScale = Vector3.one;
+            }
+
+            ApplyIntroGraphicAspect(introSecondTapOverlay);
+        }
+    }
+
+    private float GetIntroAspect(GameObject target)
+    {
+        if (introSecondTapOverlay != null)
+        {
+            Image overlayImage = introSecondTapOverlay.GetComponent<Image>();
+            if (overlayImage != null && overlayImage.sprite != null && overlayImage.sprite.rect.height > 0f)
+            {
+                return overlayImage.sprite.rect.width / overlayImage.sprite.rect.height;
+            }
+        }
+
+        VideoPlayer videoPlayer = target != null ? target.GetComponent<VideoPlayer>() : null;
+        if (videoPlayer != null && videoPlayer.clip != null && videoPlayer.clip.height > 0)
+        {
+            return Mathf.Max(0.01f, (float)videoPlayer.clip.width / videoPlayer.clip.height);
+        }
+
+        RawImage rawImage = target != null ? target.GetComponent<RawImage>() : null;
+        if (rawImage != null && rawImage.texture != null && rawImage.texture.height > 0)
+        {
+            return Mathf.Max(0.01f, (float)rawImage.texture.width / rawImage.texture.height);
+        }
+
+        Image image = target != null ? target.GetComponent<Image>() : null;
+        if (image != null && image.sprite != null && image.sprite.rect.height > 0f)
+        {
+            return image.sprite.rect.width / image.sprite.rect.height;
+        }
+
+        RectTransform rect = target != null ? target.transform as RectTransform : null;
+        if (rect != null && rect.rect.height > 0f)
+        {
+            return Mathf.Max(0.01f, rect.rect.width / rect.rect.height);
+        }
+
+        return 826f / 1710f;
+    }
+
+    private static void ApplyIntroGraphicAspect(GameObject target)
+    {
+        if (target == null)
+        {
+            return;
+        }
+
+        Image image = target.GetComponent<Image>();
+        if (image != null)
+        {
+            image.preserveAspect = true;
+        }
+
+        RawImage rawImage = target.GetComponent<RawImage>();
+        if (rawImage != null)
+        {
+            rawImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+        }
+    }
+
+    private static Vector2 GetSafeAreaCanvasSize(RectTransform canvasRect)
+    {
+        int screenWidth = Mathf.Max(1, Screen.width);
+        int screenHeight = Mathf.Max(1, Screen.height);
+        Rect safeArea = Screen.safeArea;
+        Vector2 canvasSize = canvasRect.rect.size;
+        return new Vector2(
+            safeArea.width / screenWidth * canvasSize.x,
+            safeArea.height / screenHeight * canvasSize.y);
     }
 
     private void SetGameplayUiVisibleForIntro(bool visible)
@@ -937,18 +1182,12 @@ public class ScriptReader : MonoBehaviour
 
         if (background != null)
         {
-            bool shouldShow = visible
-                ? (_backgroundWasActiveBeforeIntro || background.sprite != null)
-                : false;
-            background.gameObject.SetActive(shouldShow);
+            background.gameObject.SetActive(visible ? _backgroundWasActiveBeforeIntro : false);
         }
 
         if (backgroundVideoImage != null)
         {
-            bool shouldShowVideo = visible
-                ? (_backgroundVideoWasActiveBeforeIntro || backgroundVideoImage.texture != null)
-                : false;
-            backgroundVideoImage.gameObject.SetActive(shouldShowVideo);
+            backgroundVideoImage.gameObject.SetActive(visible ? _backgroundVideoWasActiveBeforeIntro : false);
         }
 
         if (character != null)
@@ -1230,7 +1469,7 @@ public class ScriptReader : MonoBehaviour
     {
         HideAllChoices();
         EnsureNormalTimeScale();
-        SceneManager.LoadScene(0);
+        SceneTransitionFader.LoadScene(0);
     }
 
     private void ProcessCurrentTags()
@@ -1299,8 +1538,37 @@ public class ScriptReader : MonoBehaviour
             }
         }
 
+        if (_isPaused)
+        {
+            HideGameplayUiForPause();
+            return;
+        }
+
         choicePanel.SetActive(true);
         UpdateChoicePanelPosition();
+    }
+
+    private void HideGameplayUiForPause()
+    {
+        if (dialogueTextBoxRoot != null && dialogueTextBoxRoot.activeSelf)
+        {
+            dialogueTextBoxRoot.SetActive(false);
+        }
+
+        if (nameBoxRoot != null && nameBoxRoot.activeSelf)
+        {
+            nameBoxRoot.SetActive(false);
+        }
+
+        if (choicePanel != null && choicePanel.activeSelf)
+        {
+            choicePanel.SetActive(false);
+        }
+
+        if (hidePhoneButtonWhilePaused && openPhoneButton != null && openPhoneButton.gameObject.activeSelf)
+        {
+            openPhoneButton.gameObject.SetActive(false);
+        }
     }
 
     private void SetupButtonListener(Button button, int index)
@@ -1383,7 +1651,7 @@ public class ScriptReader : MonoBehaviour
         }
 
         EnsureNormalTimeScale();
-        SceneManager.LoadScene(sceneName);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 
     private string GetCurrentBackgroundName()
@@ -1406,7 +1674,8 @@ public class ScriptReader : MonoBehaviour
         AudioClip sound = Resources.Load<AudioClip>("Sounds/" + soundName);
         if (sound != null)
         {
-            AudioSource.PlayClipAtPoint(sound, Camera.main.transform.position, ResponsiveSettingsMenuLayout.GetSoundVolume());
+            Vector3 position = Camera.main != null ? Camera.main.transform.position : Vector3.zero;
+            ResponsiveSettingsMenuLayout.PlaySoundClip(sound, position);
         }
     }
 
@@ -1475,7 +1744,7 @@ public class ScriptReader : MonoBehaviour
     {
         SaveCurrentGameState();
         EnsureNormalTimeScale();
-        SceneManager.LoadScene(0);
+        SceneTransitionFader.LoadScene(0);
     }
 
     public void OpenPhoneScreenFromButton()
@@ -1490,7 +1759,7 @@ public class ScriptReader : MonoBehaviour
         PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, labelToSave);
         PlayerPrefs.Save();
         EnsureNormalTimeScale();
-        SceneManager.LoadScene(phoneSceneName);
+        SceneTransitionFader.LoadScene(phoneSceneName);
     }
 
     private void ProcessTagCommand(string tag)
@@ -2318,7 +2587,7 @@ public class ScriptReader : MonoBehaviour
             GameSaveSystem.MarkLoadFromSave();
             string sceneName = GameSaveSystem.GetSavedSceneName("Game", slot);
             EnsureNormalTimeScale();
-            SceneManager.LoadScene(sceneName);
+            SceneTransitionFader.LoadScene(sceneName);
         }
     }
 
@@ -2716,10 +2985,10 @@ public class ScriptReader : MonoBehaviour
             return;
         }
 
-        // Stable local calculation: place NameBox above DialogueBox by rect heights.
+        // Stable local calculation: align NameBox to the DialogueBox top edge.
         float textTopLocalY = textRect.anchoredPosition.y + (textRect.rect.height * (1f - textRect.pivot.y));
-        float nameBottomOffsetFromPivot = nameRect.rect.height * nameRect.pivot.y;
-        float desiredAnchoredY = textTopLocalY + nameBoxTopOffset + nameBottomOffsetFromPivot;
+        float nameCenterOffsetFromPivot = nameRect.rect.height * (0.5f - nameRect.pivot.y);
+        float desiredAnchoredY = textTopLocalY - nameCenterOffsetFromPivot;
         Vector2 anchored = nameRect.anchoredPosition;
         float desiredAnchoredX = keepNameBoxXPosition
             ? anchored.x

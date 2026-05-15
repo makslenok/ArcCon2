@@ -173,7 +173,7 @@ public class PhonePasswordMiniGameController : MonoBehaviour
     public void ReturnToStory()
     {
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackReturnScene);
-        SceneManager.LoadScene(sceneName);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 
     private void ValidateCode()

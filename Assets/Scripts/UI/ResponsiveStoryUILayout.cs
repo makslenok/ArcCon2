@@ -31,7 +31,7 @@ public class ResponsiveStoryUILayout : MonoBehaviour
     [SerializeField] private float tabletDialogueMaxWidth = 1260f;
 
     [Header("Name Box")]
-    private const float NameBoxGap = -40f;
+    private const float NameBoxGap = 0f;
     private const float NameBoxScale = 1.3333334f;
 
     [Header("Choices")]
@@ -385,7 +385,7 @@ public class ResponsiveStoryUILayout : MonoBehaviour
         nameRoot.anchorMin = new Vector2(0.5f, 0.5f);
         nameRoot.anchorMax = new Vector2(0.5f, 0.5f);
         bool mirrored = reader != null && reader.UseMirroredCharacterSide;
-        nameRoot.pivot = new Vector2(mirrored ? 0f : 1f, 0f);
+        nameRoot.pivot = new Vector2(mirrored ? 0f : 1f, 0.5f);
         nameRoot.localScale = Vector3.one * NameBoxScale;
         TMP_Text nameLabel = nameRoot.GetComponentInChildren<TMP_Text>(true);
         if (nameLabel != null)
