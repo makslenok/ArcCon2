@@ -1,11 +1,10 @@
+using System.Collections;
 using TMPro;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
-using System.Collections;
 
 /// <summary>
-/// Управляет бонусной мини-игрой с калькулятором, наградой и записью найденной улики.
+/// Управляет бонусной мини-игрой с калькулятором, чековой уликой и наградой к статистике.
 /// </summary>
 public class CalculatorClueMiniGame : MonoBehaviour
 {
@@ -27,6 +26,17 @@ public class CalculatorClueMiniGame : MonoBehaviour
     [SerializeField] private TMP_Text receiptText;
     [SerializeField] private TMP_Text receiptStatusText;
 
+    [Header("Solved Reveal")]
+    [SerializeField] private string solvedBannerText = "Звёзды к вам благосклонны";
+    [SerializeField] private Vector2 solvedBannerAnchoredPosition = new Vector2(0f, 545f);
+    [SerializeField] private Vector2 solvedBannerSize = new Vector2(360f, 48f);
+    [SerializeField] private float solvedBannerFontSize = 21f;
+    [SerializeField] private float solvedBannerFadeInDuration = 0.22f;
+    [SerializeField] private float solvedBannerHoldDuration = 1.25f;
+    [SerializeField] private float solvedBannerFadeOutDuration = 0.38f;
+    [SerializeField] private float calculatorSlideDistance = 950f;
+    [SerializeField] private float calculatorSlideDuration = 0.85f;
+
     [Header("Reward / Journal")]
     [SerializeField] private int starFavorReward = 5;
     [SerializeField] private string journalClueId = "journal_clue_1";
@@ -35,7 +45,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     [Header("Return")]
     [SerializeField] private string returnSceneName = "Game";
-    [SerializeField] private bool autoReturnAfterSolve = true;
+    [SerializeField] private bool autoReturnAfterSolve = false;
     [SerializeField] private float autoReturnDelay = 2f;
 
     private const string JournalCluePrefixKey = "journal_entry_";
@@ -44,15 +54,25 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private string _enteredCode = string.Empty;
     private bool _isSolved;
     private Coroutine _autoReturnCoroutine;
+    private Coroutine _revealCoroutine;
+    private Coroutine _bannerCoroutine;
     private bool _rewardGrantedThisRun;
     private bool _clueUnlockedThisRun;
+    private RectTransform _calculatorUiRect;
+    private Vector2 _calculatorUiStartPosition;
+    private GameObject _solvedBannerRoot;
+    private CanvasGroup _solvedBannerCanvasGroup;
+    private TMP_Text _solvedBannerLabel;
 
     private void Start()
     {
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
-        // Puzzle UI restarts fresh each time scene is opened.
+
         _isSolved = false;
+        CacheInitialLayout();
+        PrepareSolvedBanner();
+        PrepareReceiptClickTarget();
         LoadStoryBackground();
         EnterSceneMode();
     }
@@ -69,14 +89,21 @@ public class CalculatorClueMiniGame : MonoBehaviour
             calculatorUiRoot.SetActive(true);
         }
 
+        if (_calculatorUiRect != null)
+        {
+            _calculatorUiRect.anchoredPosition = _calculatorUiStartPosition;
+        }
+
         if (receiptPanel != null)
         {
             receiptPanel.SetActive(false);
         }
 
+        SetSolvedBannerVisible(false);
+
         if (_isSolved)
         {
-            SetText(statusText, "Код уже разгадан. Можно посмотреть улику.");
+            SetText(statusText, "Код уже разгадан. Нажмите на чек, чтобы продолжить.");
             SetText(calculatorDisplayText, "DONE");
             return;
         }
@@ -138,6 +165,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
         if (_isSolved)
         {
             ShowReceipt();
+            ShowSolvedBanner();
+            SlideCalculatorDown();
             return;
         }
 
@@ -154,12 +183,6 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void ShowReceipt()
     {
-        // Ensure result panel is shown as a separate screen without overlap.
-        if (calculatorUiRoot != null)
-        {
-            calculatorUiRoot.SetActive(false);
-        }
-
         if (calculatorHotspot != null)
         {
             calculatorHotspot.SetActive(false);
@@ -168,20 +191,14 @@ public class CalculatorClueMiniGame : MonoBehaviour
         if (receiptPanel != null)
         {
             receiptPanel.SetActive(true);
+            PutReceiptBehindCalculator();
         }
 
-        SetText(
-            receiptText,
-            "Старый чек.\n" +
-            "На обороте карандашом:\n" +
-            "«Виктор С. — телефон для связи.\n" +
-            "Спросите у Аркадия»"
-        );
-
-        string resultStatus = BuildResultStatusText();
-        SetText(receiptStatusText, resultStatus);
-        SetText(sceneHintText, resultStatus);
-        SetText(statusText, resultStatus);
+        HideReceiptPlaceholders();
+        SetText(receiptText, string.Empty);
+        SetText(receiptStatusText, string.Empty);
+        SetText(sceneHintText, string.Empty);
+        SetText(statusText, string.Empty);
     }
 
     public void ReturnToStory()
@@ -198,8 +215,10 @@ public class CalculatorClueMiniGame : MonoBehaviour
         _clueUnlockedThisRun = UnlockJournalClueOnce();
         PlayerPrefs.Save();
 
-        SetText(calculatorDisplayText, "1508");
+        SetText(calculatorDisplayText, correctCode);
         ShowReceipt();
+        ShowSolvedBanner();
+        SlideCalculatorDown();
 
         if (autoReturnAfterSolve)
         {
@@ -267,9 +286,20 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private void EnterSceneMode()
     {
+        if (_revealCoroutine != null)
+        {
+            StopCoroutine(_revealCoroutine);
+            _revealCoroutine = null;
+        }
+
         if (calculatorUiRoot != null)
         {
             calculatorUiRoot.SetActive(false);
+        }
+
+        if (_calculatorUiRect != null)
+        {
+            _calculatorUiRect.anchoredPosition = _calculatorUiStartPosition;
         }
 
         if (receiptPanel != null)
@@ -277,12 +307,14 @@ public class CalculatorClueMiniGame : MonoBehaviour
             receiptPanel.SetActive(false);
         }
 
+        SetSolvedBannerVisible(false);
+
         if (calculatorHotspot != null)
         {
             calculatorHotspot.SetActive(true);
         }
 
-        SetText(sceneHintText, "Нажмите на калькулятор на фоне.");
+        SetText(sceneHintText, string.Empty);
         SetText(statusText, string.Empty);
     }
 
@@ -307,6 +339,10 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private void HandleLanguageChanged()
     {
         GameLocalization.ApplyToScene();
+        if (_solvedBannerLabel != null && _solvedBannerRoot != null && _solvedBannerRoot.activeSelf)
+        {
+            _solvedBannerLabel.text = GameLocalization.T(solvedBannerText);
+        }
     }
 
     private static string GetScopedKey(string baseKey)
@@ -314,29 +350,274 @@ public class CalculatorClueMiniGame : MonoBehaviour
         return GameSaveSystem.GetScopedKey(baseKey);
     }
 
-    private string BuildResultStatusText()
-    {
-        if (_clueUnlockedThisRun && _rewardGrantedThisRun)
-        {
-            return "Первая улика добавлена в журнал. Благосклонность звёзд +5.";
-        }
-
-        if (_clueUnlockedThisRun && !_rewardGrantedThisRun)
-        {
-            return "Первая улика добавлена в журнал. Награда за звёзды уже была получена ранее.";
-        }
-
-        if (!_clueUnlockedThisRun && _rewardGrantedThisRun)
-        {
-            return "Улика уже была в журнале. Благосклонность звёзд +5.";
-        }
-
-        return "Улика уже была добавлена в журнал ранее. Благосклонность звёзд уже начислялась.";
-    }
-
     private IEnumerator AutoReturnCoroutine()
     {
         yield return new WaitForSeconds(Mathf.Max(0f, autoReturnDelay));
         ReturnToStory();
+    }
+
+    private void CacheInitialLayout()
+    {
+        _calculatorUiRect = calculatorUiRoot != null ? calculatorUiRoot.transform as RectTransform : null;
+        if (_calculatorUiRect != null)
+        {
+            _calculatorUiStartPosition = _calculatorUiRect.anchoredPosition;
+        }
+    }
+
+    private void PrepareSolvedBanner()
+    {
+        if (_solvedBannerRoot != null)
+        {
+            return;
+        }
+
+        RectTransform canvasRect = GetComponentInParent<Canvas>()?.transform as RectTransform;
+        if (canvasRect == null && sceneBackgroundImage != null)
+        {
+            canvasRect = sceneBackgroundImage.canvas?.transform as RectTransform;
+        }
+
+        if (canvasRect == null)
+        {
+            return;
+        }
+
+        _solvedBannerRoot = new GameObject("SolvedBanner", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+        _solvedBannerRoot.transform.SetParent(canvasRect, false);
+        _solvedBannerCanvasGroup = _solvedBannerRoot.GetComponent<CanvasGroup>();
+
+        RectTransform bannerRect = _solvedBannerRoot.transform as RectTransform;
+        bannerRect.anchorMin = new Vector2(0.5f, 0.5f);
+        bannerRect.anchorMax = new Vector2(0.5f, 0.5f);
+        bannerRect.pivot = new Vector2(0.5f, 0.5f);
+        bannerRect.anchoredPosition = solvedBannerAnchoredPosition;
+        bannerRect.sizeDelta = solvedBannerSize;
+
+        Image bannerImage = _solvedBannerRoot.GetComponent<Image>();
+        bannerImage.color = new Color(0.065f, 0.045f, 0.03f, 0.92f);
+        bannerImage.raycastTarget = false;
+
+        GameObject labelObject = new GameObject("Label", typeof(RectTransform));
+        labelObject.transform.SetParent(_solvedBannerRoot.transform, false);
+
+        RectTransform labelRect = labelObject.transform as RectTransform;
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(18f, 0f);
+        labelRect.offsetMax = new Vector2(-18f, 0f);
+
+        _solvedBannerLabel = labelObject.AddComponent<TextMeshProUGUI>();
+        _solvedBannerLabel.alignment = TextAlignmentOptions.Center;
+        _solvedBannerLabel.color = new Color(0.96f, 0.84f, 0.58f, 1f);
+        _solvedBannerLabel.fontSize = solvedBannerFontSize;
+        _solvedBannerLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        _solvedBannerLabel.raycastTarget = false;
+
+        SetSolvedBannerVisible(false);
+    }
+
+    private void PrepareReceiptClickTarget()
+    {
+        if (receiptPanel == null)
+        {
+            return;
+        }
+
+        Button receiptButton = receiptPanel.GetComponent<Button>();
+        if (receiptButton == null)
+        {
+            receiptButton = receiptPanel.AddComponent<Button>();
+        }
+
+        receiptButton.onClick.RemoveListener(ReturnToStory);
+        receiptButton.onClick.AddListener(ReturnToStory);
+
+        HideReceiptPlaceholders();
+    }
+
+    private void HideReceiptPlaceholders()
+    {
+        if (receiptText != null)
+        {
+            receiptText.gameObject.SetActive(false);
+        }
+
+        if (receiptStatusText != null)
+        {
+            receiptStatusText.gameObject.SetActive(false);
+        }
+
+        if (receiptPanel == null)
+        {
+            return;
+        }
+
+        Button[] childButtons = receiptPanel.GetComponentsInChildren<Button>(true);
+        foreach (Button childButton in childButtons)
+        {
+            if (childButton != null && childButton.gameObject != receiptPanel)
+            {
+                childButton.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    private void PutReceiptBehindCalculator()
+    {
+        if (receiptPanel == null || calculatorUiRoot == null)
+        {
+            return;
+        }
+
+        int calculatorIndex = calculatorUiRoot.transform.GetSiblingIndex();
+        receiptPanel.transform.SetSiblingIndex(calculatorIndex);
+    }
+
+    private void ShowSolvedBanner()
+    {
+        PrepareSolvedBanner();
+        if (_solvedBannerLabel != null)
+        {
+            _solvedBannerLabel.text = GameLocalization.T(solvedBannerText);
+        }
+
+        if (_bannerCoroutine != null)
+        {
+            StopCoroutine(_bannerCoroutine);
+        }
+
+        _bannerCoroutine = StartCoroutine(SolvedBannerCoroutine());
+    }
+
+    private void SetSolvedBannerVisible(bool visible)
+    {
+        if (_solvedBannerRoot == null)
+        {
+            return;
+        }
+
+        if (!visible && _bannerCoroutine != null)
+        {
+            StopCoroutine(_bannerCoroutine);
+            _bannerCoroutine = null;
+        }
+
+        _solvedBannerRoot.SetActive(visible);
+        if (_solvedBannerCanvasGroup != null)
+        {
+            _solvedBannerCanvasGroup.alpha = visible ? 1f : 0f;
+        }
+
+        if (visible)
+        {
+            _solvedBannerRoot.transform.SetAsLastSibling();
+        }
+    }
+
+    private IEnumerator SolvedBannerCoroutine()
+    {
+        if (_solvedBannerRoot == null)
+        {
+            yield break;
+        }
+
+        RectTransform bannerRect = _solvedBannerRoot.transform as RectTransform;
+        _solvedBannerRoot.SetActive(true);
+        _solvedBannerRoot.transform.SetAsLastSibling();
+
+        if (_solvedBannerCanvasGroup != null)
+        {
+            _solvedBannerCanvasGroup.alpha = 0f;
+        }
+
+        if (bannerRect != null)
+        {
+            bannerRect.localScale = Vector3.one * 0.92f;
+        }
+
+        yield return AnimateSolvedBanner(0f, 1f, 0.92f, 1f, solvedBannerFadeInDuration);
+        yield return new WaitForSeconds(Mathf.Max(0f, solvedBannerHoldDuration));
+        yield return AnimateSolvedBanner(1f, 0f, 1f, 0.96f, solvedBannerFadeOutDuration);
+
+        _solvedBannerRoot.SetActive(false);
+        if (bannerRect != null)
+        {
+            bannerRect.localScale = Vector3.one;
+        }
+
+        _bannerCoroutine = null;
+    }
+
+    private IEnumerator AnimateSolvedBanner(float fromAlpha, float toAlpha, float fromScale, float toScale, float duration)
+    {
+        RectTransform bannerRect = _solvedBannerRoot != null ? _solvedBannerRoot.transform as RectTransform : null;
+        duration = Mathf.Max(0.01f, duration);
+        float elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            t = 1f - Mathf.Pow(1f - t, 3f);
+
+            if (_solvedBannerCanvasGroup != null)
+            {
+                _solvedBannerCanvasGroup.alpha = Mathf.Lerp(fromAlpha, toAlpha, t);
+            }
+
+            if (bannerRect != null)
+            {
+                float scale = Mathf.Lerp(fromScale, toScale, t);
+                bannerRect.localScale = Vector3.one * scale;
+            }
+
+            yield return null;
+        }
+
+        if (_solvedBannerCanvasGroup != null)
+        {
+            _solvedBannerCanvasGroup.alpha = toAlpha;
+        }
+
+        if (bannerRect != null)
+        {
+            bannerRect.localScale = Vector3.one * toScale;
+        }
+    }
+
+    private void SlideCalculatorDown()
+    {
+        if (_calculatorUiRect == null)
+        {
+            return;
+        }
+
+        if (_revealCoroutine != null)
+        {
+            StopCoroutine(_revealCoroutine);
+        }
+
+        Vector2 targetPosition = _calculatorUiStartPosition + Vector2.down * calculatorSlideDistance;
+        _revealCoroutine = StartCoroutine(SlideCalculatorCoroutine(targetPosition));
+    }
+
+    private IEnumerator SlideCalculatorCoroutine(Vector2 targetPosition)
+    {
+        Vector2 startPosition = _calculatorUiRect.anchoredPosition;
+        float duration = Mathf.Max(0.01f, calculatorSlideDuration);
+        float elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            t = 1f - Mathf.Pow(1f - t, 3f);
+            _calculatorUiRect.anchoredPosition = Vector2.LerpUnclamped(startPosition, targetPosition, t);
+            yield return null;
+        }
+
+        _calculatorUiRect.anchoredPosition = targetPosition;
+        _revealCoroutine = null;
     }
 }
