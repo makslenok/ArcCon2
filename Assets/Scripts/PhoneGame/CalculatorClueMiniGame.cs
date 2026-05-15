@@ -20,6 +20,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
     [SerializeField] private TMP_Text statusText;
     [SerializeField] private int maxCodeLength = 4;
     [SerializeField] private string correctCode = "1508";
+    [SerializeField] private int maxWrongAttempts = 4;
 
     [Header("Receipt UI")]
     [SerializeField] private GameObject receiptPanel;
@@ -53,6 +54,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private string _enteredCode = string.Empty;
     private bool _isSolved;
+    private int _wrongAttempts;
+    private bool _isFailedOut;
     private Coroutine _autoReturnCoroutine;
     private Coroutine _revealCoroutine;
     private Coroutine _bannerCoroutine;
@@ -123,7 +126,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnDigitPressed(int digit)
     {
-        if (_isSolved || _enteredCode.Length >= maxCodeLength)
+        if (_isSolved || _isFailedOut || _enteredCode.Length >= maxCodeLength)
         {
             return;
         }
@@ -139,7 +142,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnClearPressed()
     {
-        if (_isSolved)
+        if (_isSolved || _isFailedOut)
         {
             return;
         }
@@ -151,7 +154,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnBackspacePressed()
     {
-        if (_isSolved || _enteredCode.Length == 0)
+        if (_isSolved || _isFailedOut || _enteredCode.Length == 0)
         {
             return;
         }
@@ -162,6 +165,11 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void SubmitCode()
     {
+        if (_isFailedOut)
+        {
+            return;
+        }
+
         if (_isSolved)
         {
             ShowReceipt();
@@ -176,8 +184,22 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
+        if (_enteredCode.Length < maxCodeLength)
+        {
+            SetText(statusText, "Введите полный код.");
+            return;
+        }
+
         _enteredCode = string.Empty;
         RefreshCalculatorDisplay();
+        _wrongAttempts++;
+
+        if (_wrongAttempts >= Mathf.Max(1, maxWrongAttempts))
+        {
+            FailOutWithoutReward();
+            return;
+        }
+
         SetText(statusText, "Неверный код. Попробуйте ещё раз.");
     }
 
@@ -209,6 +231,11 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private void OnSolved()
     {
+        if (_isFailedOut)
+        {
+            return;
+        }
+
         _isSolved = true;
         PlayerPrefs.SetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameSolvedKey), 1);
         _rewardGrantedThisRun = AddStarFavorRewardOnce();
@@ -229,6 +256,18 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
             _autoReturnCoroutine = StartCoroutine(AutoReturnCoroutine());
         }
+    }
+
+    private void FailOutWithoutReward()
+    {
+        _isFailedOut = true;
+        _enteredCode = string.Empty;
+        RefreshCalculatorDisplay();
+        SetText(statusText, string.Empty);
+        PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "scene2_room");
+        PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
+        PlayerPrefs.Save();
+        ReturnToStory();
     }
 
     private bool AddStarFavorRewardOnce()

@@ -134,6 +134,7 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(CalculatorMiniGameRewardGivenKey);
         PlayerPrefs.DeleteKey(JournalClue1UnlockedKey);
         PlayerPrefs.DeleteKey(JournalClue1EntryKey);
+        DeleteScopedCalculatorProgress(DefaultSlot);
 
         if (clearSavedGame)
         {
@@ -157,6 +158,7 @@ public static class GameSaveSystem
             PlayerPrefs.DeleteKey(GetSlotKey(PhoneButtonVisibleKey, slot));
             PlayerPrefs.DeleteKey(GetSlotKey(PhoneReturnLabelKey, slot));
             DeleteScopedStats(slot);
+            DeleteScopedCalculatorProgress(slot);
         }
 
         PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
@@ -173,6 +175,14 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(GetSlotKey(RationalityKey, slot));
         PlayerPrefs.DeleteKey(GetSlotKey(AggressionKey, slot));
         PlayerPrefs.DeleteKey(GetSlotKey(StarFavorKey, slot));
+    }
+
+    private static void DeleteScopedCalculatorProgress(int slot)
+    {
+        PlayerPrefs.DeleteKey(GetSlotKey(CalculatorMiniGameSolvedKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(CalculatorMiniGameRewardGivenKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(JournalClue1UnlockedKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(JournalClue1EntryKey, slot));
     }
 
     public static string GetScopedKey(string baseKey, int? slot = null)
