@@ -3,30 +3,23 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+/// <summary>
+/// Загружает сцены через общий затемняющий переход и блокирует ввод во время смены сцены.
+/// </summary>
 public static class SceneTransitionFader
 {
     private const float DefaultFadeOutDuration = 0.22f;
     private const float DefaultFadeInDuration = 0.22f;
     private static Runner _runner;
 
-    public static void LoadScene(int sceneBuildIndex)
-    {
-        EnsureRunner().StartTransition(sceneBuildIndex, null, DefaultFadeOutDuration, DefaultFadeInDuration);
-    }
-
     public static void LoadScene(string sceneName)
     {
-        EnsureRunner().StartTransition(-1, sceneName, DefaultFadeOutDuration, DefaultFadeInDuration);
-    }
-
-    public static void LoadScene(int sceneBuildIndex, float fadeOutDuration, float fadeInDuration)
-    {
-        EnsureRunner().StartTransition(sceneBuildIndex, null, fadeOutDuration, fadeInDuration);
+        EnsureRunner().StartTransition(sceneName, DefaultFadeOutDuration, DefaultFadeInDuration);
     }
 
     public static void LoadScene(string sceneName, float fadeOutDuration, float fadeInDuration)
     {
-        EnsureRunner().StartTransition(-1, sceneName, fadeOutDuration, fadeInDuration);
+        EnsureRunner().StartTransition(sceneName, fadeOutDuration, fadeInDuration);
     }
 
     private static Runner EnsureRunner()
@@ -48,7 +41,7 @@ public static class SceneTransitionFader
         private Image _overlay;
         private Coroutine _transitionCoroutine;
 
-        public void StartTransition(int sceneBuildIndex, string sceneName, float fadeOutDuration, float fadeInDuration)
+        public void StartTransition(string sceneName, float fadeOutDuration, float fadeInDuration)
         {
             EnsureOverlay();
 
@@ -57,10 +50,10 @@ public static class SceneTransitionFader
                 StopCoroutine(_transitionCoroutine);
             }
 
-            _transitionCoroutine = StartCoroutine(TransitionCoroutine(sceneBuildIndex, sceneName, fadeOutDuration, fadeInDuration));
+            _transitionCoroutine = StartCoroutine(TransitionCoroutine(sceneName, fadeOutDuration, fadeInDuration));
         }
 
-        private IEnumerator TransitionCoroutine(int sceneBuildIndex, string sceneName, float fadeOutDuration, float fadeInDuration)
+        private IEnumerator TransitionCoroutine(string sceneName, float fadeOutDuration, float fadeInDuration)
         {
             EnsureOverlay();
             _canvas.gameObject.SetActive(true);
@@ -69,14 +62,7 @@ public static class SceneTransitionFader
 
             yield return FadeTo(1f, fadeOutDuration);
 
-            if (string.IsNullOrEmpty(sceneName))
-            {
-                SceneManager.LoadScene(sceneBuildIndex);
-            }
-            else
-            {
-                SceneManager.LoadScene(sceneName);
-            }
+            SceneManager.LoadScene(SceneNames.NormalizeStoryFallback(sceneName));
 
             yield return null;
             yield return null;

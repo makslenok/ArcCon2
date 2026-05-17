@@ -42,7 +42,7 @@ public class PhoneInterfaceController : MonoBehaviour
     [SerializeField] private Sprite[] tarotCardSprites;
 
     [Header("Return")]
-    [SerializeField] private string fallbackStorySceneName = "Game";
+    [SerializeField] private string fallbackStorySceneName = SceneNames.Game;
 
     private bool _tarotOpenedFromScan;
     private Coroutine _autoReturnCoroutine;
@@ -313,7 +313,7 @@ public class PhoneInterfaceController : MonoBehaviour
         Sprite bg = preparedScanBackground;
         if (bg == null && !string.IsNullOrWhiteSpace(preparedScanBackgroundResource))
         {
-            bg = Resources.Load<Sprite>(preparedScanBackgroundResource);
+            bg = GameResourceLoader.LoadSprite(preparedScanBackgroundResource);
         }
 
         if (bg != null)
@@ -336,7 +336,7 @@ public class PhoneInterfaceController : MonoBehaviour
         Sprite bg = preparedScannedBackground;
         if (bg == null && !string.IsNullOrWhiteSpace(preparedScannedBackgroundResource))
         {
-            bg = Resources.Load<Sprite>(preparedScannedBackgroundResource);
+            bg = GameResourceLoader.LoadSprite(preparedScannedBackgroundResource);
         }
 
         if (bg != null)

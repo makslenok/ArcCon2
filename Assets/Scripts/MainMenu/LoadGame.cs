@@ -5,7 +5,7 @@ using UnityEngine;
 /// </summary>
 public class LoadGame : MonoBehaviour
 {
-    [SerializeField] private string fallbackSceneName = "Game";
+    [SerializeField] private string fallbackSceneName = SceneNames.Game;
 
     public void LoadSavedGame()
     {

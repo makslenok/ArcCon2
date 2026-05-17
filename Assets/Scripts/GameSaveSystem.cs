@@ -99,6 +99,34 @@ public static class GameSaveSystem
         return !string.IsNullOrEmpty(storyStateJson);
     }
 
+    public static void SetContinueLabel(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            PlayerPrefs.DeleteKey(ContinueLabelKey);
+        }
+        else
+        {
+            PlayerPrefs.SetString(ContinueLabelKey, label.Trim());
+        }
+
+        PlayerPrefs.Save();
+    }
+
+    public static bool TryConsumeContinueLabel(out string label)
+    {
+        label = PlayerPrefs.GetString(ContinueLabelKey, string.Empty);
+        if (string.IsNullOrWhiteSpace(label))
+        {
+            label = string.Empty;
+            return false;
+        }
+
+        PlayerPrefs.DeleteKey(ContinueLabelKey);
+        PlayerPrefs.Save();
+        return true;
+    }
+
     public static void MarkLoadFromSave()
     {
         PlayerPrefs.SetInt(LoadFromSaveFlagKey, 1);
@@ -115,6 +143,98 @@ public static class GameSaveSystem
         }
 
         return shouldLoad;
+    }
+
+    public static void ClearLoadFromSaveFlag()
+    {
+        PlayerPrefs.SetInt(LoadFromSaveFlagKey, 0);
+        PlayerPrefs.Save();
+    }
+
+    public static int GetScopedInt(string key, int fallback = 0, int? slot = null)
+    {
+        return PlayerPrefs.GetInt(GetSlotKey(key, slot), fallback);
+    }
+
+    public static void SetScopedInt(string key, int value, int? slot = null, bool saveImmediately = true)
+    {
+        PlayerPrefs.SetInt(GetSlotKey(key, slot), value);
+        if (saveImmediately)
+        {
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static string GetScopedString(string key, string fallback = "", int? slot = null)
+    {
+        return PlayerPrefs.GetString(GetSlotKey(key, slot), fallback);
+    }
+
+    public static void SetScopedString(string key, string value, int? slot = null, bool saveImmediately = true)
+    {
+        PlayerPrefs.SetString(GetSlotKey(key, slot), value ?? string.Empty);
+        if (saveImmediately)
+        {
+            PlayerPrefs.Save();
+        }
+    }
+
+    public static void SaveStats(int empathy, int rationality, int aggression, int starFavor, int? slot = null)
+    {
+        PlayerPrefs.SetInt(GetSlotKey(EmpathyKey, slot), empathy);
+        PlayerPrefs.SetInt(GetSlotKey(RationalityKey, slot), rationality);
+        PlayerPrefs.SetInt(GetSlotKey(AggressionKey, slot), aggression);
+        PlayerPrefs.SetInt(GetSlotKey(StarFavorKey, slot), starFavor);
+        PlayerPrefs.Save();
+    }
+
+    public static void LoadStats(out int empathy, out int rationality, out int aggression, out int starFavor, int fallbackEmpathy = 0, int fallbackRationality = 0, int fallbackAggression = 0, int fallbackStarFavor = 0, int? slot = null)
+    {
+        empathy = PlayerPrefs.GetInt(GetSlotKey(EmpathyKey, slot), fallbackEmpathy);
+        rationality = PlayerPrefs.GetInt(GetSlotKey(RationalityKey, slot), fallbackRationality);
+        aggression = PlayerPrefs.GetInt(GetSlotKey(AggressionKey, slot), fallbackAggression);
+        starFavor = PlayerPrefs.GetInt(GetSlotKey(StarFavorKey, slot), fallbackStarFavor);
+    }
+
+    public static void SaveVisualState(string characterName, string backgroundName, int? slot = null)
+    {
+        PlayerPrefs.SetString(GetSlotKey(SaveCharacterKey, slot), string.IsNullOrWhiteSpace(characterName) ? "None" : characterName);
+        PlayerPrefs.SetString(GetSlotKey(SaveBackgroundKey, slot), backgroundName ?? string.Empty);
+        PlayerPrefs.Save();
+    }
+
+    public static void LoadVisualState(out string characterName, out string backgroundName, int? slot = null)
+    {
+        characterName = PlayerPrefs.GetString(GetSlotKey(SaveCharacterKey, slot), "None");
+        backgroundName = PlayerPrefs.GetString(GetSlotKey(SaveBackgroundKey, slot), string.Empty);
+    }
+
+    public static void SavePhoneState(bool buttonVisible, string returnLabel, int? slot = null)
+    {
+        PlayerPrefs.SetInt(GetSlotKey(PhoneButtonVisibleKey, slot), buttonVisible ? 1 : 0);
+        PlayerPrefs.SetString(GetSlotKey(PhoneReturnLabelKey, slot), returnLabel ?? string.Empty);
+        PlayerPrefs.Save();
+    }
+
+    public static void LoadPhoneState(out bool buttonVisible, out string returnLabel, bool defaultVisible, string defaultReturnLabel, int? slot = null)
+    {
+        buttonVisible = PlayerPrefs.GetInt(GetSlotKey(PhoneButtonVisibleKey, slot), defaultVisible ? 1 : 0) == 1;
+        returnLabel = PlayerPrefs.GetString(GetSlotKey(PhoneReturnLabelKey, slot), defaultReturnLabel);
+    }
+
+    public static void SaveDialogueText(string text, int? slot = null)
+    {
+        SetScopedString(SaveDialogueTextKey, text ?? string.Empty, slot);
+    }
+
+    public static string GetSavedDialogueText(int? slot = null)
+    {
+        return GetScopedString(SaveDialogueTextKey, string.Empty, slot);
+    }
+
+    public static void Flush()
+    {
+        PlayerPrefs.Save();
     }
 
     public static void ResetForNewGame(bool clearSavedGame = true)

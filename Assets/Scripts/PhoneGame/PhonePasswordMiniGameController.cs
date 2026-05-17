@@ -1,6 +1,5 @@
 using System.Collections;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 /// <summary>
@@ -27,7 +26,7 @@ public class PhonePasswordMiniGameController : MonoBehaviour
     [SerializeField] private float pressedStateDuration = 0.1f;
 
     [Header("Return To Story")]
-    [SerializeField] private string fallbackReturnScene = "Game";
+    [SerializeField] private string fallbackReturnScene = SceneNames.Game;
     [SerializeField] private bool tapAnywhereToContinueAfterSuccess = true;
 
     private string _enteredCode = string.Empty;

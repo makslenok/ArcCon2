@@ -45,7 +45,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
         "Виктор С. — телефон для связи. Спросите у Аркадия.";
 
     [Header("Return")]
-    [SerializeField] private string returnSceneName = "Game";
+    [SerializeField] private string returnSceneName = SceneNames.Game;
     [SerializeField] private bool autoReturnAfterSolve = false;
     [SerializeField] private float autoReturnDelay = 2f;
 
@@ -237,10 +237,10 @@ public class CalculatorClueMiniGame : MonoBehaviour
         }
 
         _isSolved = true;
-        PlayerPrefs.SetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameSolvedKey), 1);
+        GameSaveSystem.SetScopedInt(GameSaveSystem.CalculatorMiniGameSolvedKey, 1, saveImmediately: false);
         _rewardGrantedThisRun = AddStarFavorRewardOnce();
         _clueUnlockedThisRun = UnlockJournalClueOnce();
-        PlayerPrefs.Save();
+        GameSaveSystem.Flush();
 
         SetText(calculatorDisplayText, correctCode);
         ShowReceipt();
@@ -264,36 +264,33 @@ public class CalculatorClueMiniGame : MonoBehaviour
         _enteredCode = string.Empty;
         RefreshCalculatorDisplay();
         SetText(statusText, string.Empty);
-        PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "scene2_room");
-        PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
-        PlayerPrefs.Save();
+        GameSaveSystem.SetContinueLabel("scene2_room");
+        GameSaveSystem.ClearLoadFromSaveFlag();
         ReturnToStory();
     }
 
     private bool AddStarFavorRewardOnce()
     {
-        if (PlayerPrefs.GetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameRewardGivenKey), 0) == 1)
+        if (GameSaveSystem.GetScopedInt(GameSaveSystem.CalculatorMiniGameRewardGivenKey) == 1)
         {
             return false;
         }
 
-        string starFavorKey = GetScopedKey(GameSaveSystem.StarFavorKey);
-        int currentStarFavor = PlayerPrefs.GetInt(starFavorKey, 0);
-        PlayerPrefs.SetInt(starFavorKey, currentStarFavor + starFavorReward);
-        PlayerPrefs.SetInt(GetScopedKey(GameSaveSystem.CalculatorMiniGameRewardGivenKey), 1);
+        int currentStarFavor = GameSaveSystem.GetScopedInt(GameSaveSystem.StarFavorKey);
+        GameSaveSystem.SetScopedInt(GameSaveSystem.StarFavorKey, currentStarFavor + starFavorReward, saveImmediately: false);
+        GameSaveSystem.SetScopedInt(GameSaveSystem.CalculatorMiniGameRewardGivenKey, 1, saveImmediately: false);
         return true;
     }
 
     private bool UnlockJournalClueOnce()
     {
-        string unlockedKey = GetScopedKey(JournalClueUnlockedPrefixKey + journalClueId);
-        if (PlayerPrefs.GetInt(unlockedKey, 0) == 1)
+        if (GameSaveSystem.GetScopedInt(JournalClueUnlockedPrefixKey + journalClueId) == 1)
         {
             return false;
         }
 
-        PlayerPrefs.SetInt(unlockedKey, 1);
-        PlayerPrefs.SetString(GetScopedKey(JournalCluePrefixKey + journalClueId), journalClueText);
+        GameSaveSystem.SetScopedInt(JournalClueUnlockedPrefixKey + journalClueId, 1, saveImmediately: false);
+        GameSaveSystem.SetScopedString(JournalCluePrefixKey + journalClueId, journalClueText, saveImmediately: false);
         return true;
     }
 
@@ -304,17 +301,17 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        string backgroundName = PlayerPrefs.GetString(GetScopedKey(GameSaveSystem.MiniGameLaunchBackgroundKey), string.Empty);
+        string backgroundName = GameSaveSystem.GetScopedString(GameSaveSystem.MiniGameLaunchBackgroundKey);
         if (string.IsNullOrWhiteSpace(backgroundName))
         {
-            backgroundName = PlayerPrefs.GetString(GetScopedKey(GameSaveSystem.SaveBackgroundKey), fallbackBackgroundName);
+            backgroundName = GameSaveSystem.GetScopedString(GameSaveSystem.SaveBackgroundKey, fallbackBackgroundName);
         }
 
-        Sprite bg = Resources.Load<Sprite>("Background/" + backgroundName);
+        Sprite bg = GameResourceLoader.LoadBackgroundSprite(backgroundName);
 
         if (bg == null && !string.IsNullOrEmpty(fallbackBackgroundName))
         {
-            bg = Resources.Load<Sprite>("Background/" + fallbackBackgroundName);
+            bg = GameResourceLoader.LoadBackgroundSprite(fallbackBackgroundName);
         }
 
         if (bg != null)
@@ -382,11 +379,6 @@ public class CalculatorClueMiniGame : MonoBehaviour
         {
             _solvedBannerLabel.text = GameLocalization.T(solvedBannerText);
         }
-    }
-
-    private static string GetScopedKey(string baseKey)
-    {
-        return GameSaveSystem.GetScopedKey(baseKey);
     }
 
     private IEnumerator AutoReturnCoroutine()

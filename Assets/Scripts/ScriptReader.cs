@@ -16,10 +16,8 @@ using UnityEngine.InputSystem;
 /// <summary>
 /// Управляет проигрыванием Ink-сценария, диалоговым интерфейсом, выборами, сохранениями и переходами между сценами истории.
 /// </summary>
-public class ScriptReader : MonoBehaviour
+public partial class ScriptReader : MonoBehaviour
 {
-    private const string ForceStartupFadeKey = "force_startup_fade_once";
-    private const string ChapterIntroShownKey = "chapter_intro_shown_1";
     [SerializeField] private TextAsset _InkJsonFile;
     private Story _StoryScript;
 
@@ -95,7 +93,7 @@ public class ScriptReader : MonoBehaviour
 
     [Header("Phone Button")]
     [SerializeField] private Button openPhoneButton;
-    [SerializeField] private string phoneSceneName = "PhoneInterface";
+    [SerializeField] private string phoneSceneName = SceneNames.PhoneInterface;
     [SerializeField] private bool hidePhoneButtonOnStart = true;
     [SerializeField] private string defaultPhoneReturnLabel = "after_phonegame";
 
@@ -205,12 +203,7 @@ public class ScriptReader : MonoBehaviour
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
 
-        bool forceStartupFade = PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1;
-        if (forceStartupFade)
-        {
-            PlayerPrefs.DeleteKey(ForceStartupFadeKey);
-            PlayerPrefs.Save();
-        }
+        bool forceStartupFade = StoryRuntimeFlags.ConsumeForceStartupFade();
 
         bool shouldShowStartupFade = showStartupLoadingScreen || forceStartupFade;
         bool shouldRunMainMenuIntro = ShouldRunStartupIntro(forceStartupFade);
@@ -259,19 +252,19 @@ public class ScriptReader : MonoBehaviour
             return true;
         }
 
-        return PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1;
+        return StoryRuntimeFlags.IsForceStartupFadeRequested();
     }
 
     private bool ShouldRunStartupIntro()
     {
-        return ShouldRunStartupIntro(PlayerPrefs.GetInt(ForceStartupFadeKey, 0) == 1);
+        return ShouldRunStartupIntro(StoryRuntimeFlags.IsForceStartupFadeRequested());
     }
 
     private bool ShouldRunStartupIntro(bool forceStartupFade)
     {
         return forceStartupFade &&
                useMainMenuIntroSequence &&
-               PlayerPrefs.GetInt(ChapterIntroShownKey, 0) == 0;
+               !StoryRuntimeFlags.IsChapterIntroShown();
     }
 
     private void OnDestroy()
@@ -533,15 +526,13 @@ public class ScriptReader : MonoBehaviour
             return;
         }
 
-        string continueLabel = PlayerPrefs.GetString(GameSaveSystem.ContinueLabelKey, string.Empty);
-        if (!string.IsNullOrEmpty(continueLabel))
+        if (GameSaveSystem.TryConsumeContinueLabel(out string continueLabel))
         {
             // Returning from phone flow may use ContinueLabel without loading full story state.
             // Restore last saved visuals first so background/character don't disappear.
             RestoreVisualStateFromSave();
             continueLabel = NormalizeContinueLabel(continueLabel);
             _StoryScript.ChoosePathString(continueLabel);
-            PlayerPrefs.DeleteKey(GameSaveSystem.ContinueLabelKey);
         }
 
         if (hidePhoneButtonOnStart)
@@ -613,7 +604,7 @@ public class ScriptReader : MonoBehaviour
         _useMirroredCharacterSide = alternateCharacterSide && (_visibleCharacterAppearCount % 2 == 1);
         _visibleCharacterAppearCount++;
 
-        Sprite characterSprite = Resources.Load<Sprite>(charName + "/" + charName + "Height");
+        Sprite characterSprite = GameResourceLoader.LoadCharacterSprite(charName);
         VideoClip characterVideo = LoadCharacterVideoClip(charName);
 
         if (characterVideo != null && characterVideoPlayer != null && characterVideoImage != null)
@@ -727,7 +718,7 @@ public class ScriptReader : MonoBehaviour
         _currentBackgroundName = backgroundName ?? string.Empty;
         SaveVisualState();
 
-        Sprite nextBackgroundSprite = Resources.Load<Sprite>("Background/" + backgroundName);
+        Sprite nextBackgroundSprite = GameResourceLoader.LoadBackgroundSprite(backgroundName);
         VideoClip nextBackgroundVideo = LoadBackgroundVideoClip(backgroundName);
         if (nextBackgroundSprite == null && nextBackgroundVideo == null)
         {
@@ -843,7 +834,7 @@ public class ScriptReader : MonoBehaviour
             ? "BackgroundVideo"
             : backgroundVideoResourcesFolder.Trim().Trim('/');
 
-        return Resources.Load<VideoClip>($"{folder}/{backgroundName}");
+        return GameResourceLoader.LoadBackgroundVideo(backgroundName, folder);
     }
 
     private void StopBackgroundVideo()
@@ -883,8 +874,7 @@ public class ScriptReader : MonoBehaviour
         _isIntroSequenceRunning = true;
         _introAwaitingFirstTap = false;
         _introAwaitingSecondTap = false;
-        PlayerPrefs.SetInt(ChapterIntroShownKey, 1);
-        PlayerPrefs.Save();
+        StoryRuntimeFlags.MarkChapterIntroShown();
         SetGameplayUiVisibleForIntro(false);
 
         if (introVideoRoot != null)
@@ -1350,7 +1340,7 @@ public class ScriptReader : MonoBehaviour
             ? "CharacterVideo"
             : characterVideoResourcesFolder.Trim().Trim('/');
 
-        return Resources.Load<VideoClip>($"{folder}/{charName}");
+        return GameResourceLoader.LoadCharacterVideo(charName, folder);
     }
 
     private void StopCharacterVideo()
@@ -1469,7 +1459,7 @@ public class ScriptReader : MonoBehaviour
     {
         HideAllChoices();
         EnsureNormalTimeScale();
-        SceneTransitionFader.LoadScene(0);
+        SceneTransitionFader.LoadScene(SceneNames.MainMenu);
     }
 
     private void ProcessCurrentTags()
@@ -1634,20 +1624,18 @@ public class ScriptReader : MonoBehaviour
         string launchBackground = GetCurrentBackgroundName();
         if (!string.IsNullOrEmpty(launchBackground))
         {
-            PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.MiniGameLaunchBackgroundKey), launchBackground);
+            GameSaveSystem.SetScopedString(GameSaveSystem.MiniGameLaunchBackgroundKey, launchBackground, saveImmediately: false);
         }
 
         // Calculator flow returns through a dedicated label to avoid restoring Ink call stack mid-call.
         if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
         {
-            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "scene2_room");
-            PlayerPrefs.SetInt(GameSaveSystem.LoadFromSaveFlagKey, 0);
-            PlayerPrefs.Save();
+            GameSaveSystem.SetContinueLabel("scene2_room");
+            GameSaveSystem.ClearLoadFromSaveFlag();
         }
         else
         {
-            PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, "after_" + sceneName.ToLowerInvariant());
-            PlayerPrefs.Save();
+            GameSaveSystem.SetContinueLabel("after_" + sceneName.ToLowerInvariant());
         }
 
         EnsureNormalTimeScale();
@@ -1671,7 +1659,7 @@ public class ScriptReader : MonoBehaviour
 
     public void PlaySound(string soundName)
     {
-        AudioClip sound = Resources.Load<AudioClip>("Sounds/" + soundName);
+        AudioClip sound = GameResourceLoader.LoadSound(soundName);
         if (sound != null)
         {
             Vector3 position = Camera.main != null ? Camera.main.transform.position : Vector3.zero;
@@ -1744,7 +1732,7 @@ public class ScriptReader : MonoBehaviour
     {
         SaveCurrentGameState();
         EnsureNormalTimeScale();
-        SceneTransitionFader.LoadScene(0);
+        SceneTransitionFader.LoadScene(SceneNames.MainMenu);
     }
 
     public void OpenPhoneScreenFromButton()
@@ -1756,8 +1744,7 @@ public class ScriptReader : MonoBehaviour
             ? defaultPhoneReturnLabel
             : _phoneReturnLabel;
 
-        PlayerPrefs.SetString(GameSaveSystem.ContinueLabelKey, labelToSave);
-        PlayerPrefs.Save();
+        GameSaveSystem.SetContinueLabel(labelToSave);
         EnsureNormalTimeScale();
         SceneTransitionFader.LoadScene(phoneSceneName);
     }
@@ -1953,72 +1940,6 @@ public class ScriptReader : MonoBehaviour
         };
     }
 
-    private void LoadStats()
-    {
-        _empathy = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.EmpathyKey), startingEmpathy);
-        _rationality = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.RationalityKey), startingRationality);
-        _aggression = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.AggressionKey), startingAggression);
-        _starFavor = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.StarFavorKey), startingStarFavor);
-    }
-
-    private void SaveStats()
-    {
-        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.EmpathyKey), _empathy);
-        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.RationalityKey), _rationality);
-        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.AggressionKey), _aggression);
-        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.StarFavorKey), _starFavor);
-        PlayerPrefs.Save();
-    }
-
-    private bool TryLoadFromSave()
-    {
-        if (!GameSaveSystem.ConsumeLoadFromSaveFlag())
-        {
-            return false;
-        }
-
-        if (!GameSaveSystem.TryGetSavedStoryState(out string storyStateJson))
-        {
-            return false;
-        }
-
-        _StoryScript.state.LoadJson(storyStateJson);
-        return true;
-    }
-
-    private void SaveCurrentGameState()
-    {
-        if (_StoryScript == null)
-        {
-            return;
-        }
-
-        SaveStats();
-        SaveVisualState();
-        SavePhoneButtonState();
-        SaveDialogueState();
-        GameSaveSystem.SaveStoryState(_StoryScript.state.ToJson(), SceneManager.GetActiveScene().name);
-    }
-
-    private void SaveVisualState()
-    {
-        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveCharacterKey), _currentCharacterName ?? "None");
-        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveBackgroundKey), _currentBackgroundName ?? string.Empty);
-        PlayerPrefs.Save();
-    }
-
-    private void RestoreVisualStateFromSave()
-    {
-        string savedBackground = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveBackgroundKey), string.Empty);
-        if (!string.IsNullOrEmpty(savedBackground))
-        {
-            ChangeBackground(savedBackground);
-        }
-
-        string savedCharacter = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveCharacterKey), "None");
-        ChangeCharacter(savedCharacter);
-    }
-
     private void SetupPhoneButton()
     {
         if (openPhoneButton == null)
@@ -2209,50 +2130,6 @@ public class ScriptReader : MonoBehaviour
 
         _phoneReturnLabel = label.Trim();
         SavePhoneButtonState();
-    }
-
-    private void SavePhoneButtonState()
-    {
-        int isVisible = (openPhoneButton != null && openPhoneButton.gameObject.activeSelf) ? 1 : 0;
-        PlayerPrefs.SetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneButtonVisibleKey), isVisible);
-        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneReturnLabelKey), _phoneReturnLabel ?? defaultPhoneReturnLabel);
-        PlayerPrefs.Save();
-    }
-
-    private void RestorePhoneButtonState()
-    {
-        _phoneReturnLabel = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneReturnLabelKey), defaultPhoneReturnLabel);
-
-        bool defaultVisible = !hidePhoneButtonOnStart;
-        bool isVisible = PlayerPrefs.GetInt(GameSaveSystem.GetScopedKey(GameSaveSystem.PhoneButtonVisibleKey), defaultVisible ? 1 : 0) == 1;
-
-        if (openPhoneButton != null)
-        {
-            openPhoneButton.gameObject.SetActive(isVisible);
-        }
-    }
-
-    private void SaveDialogueState()
-    {
-        string textToSave = _isTyping ? _currentTypingText : dialogueBox.text;
-        PlayerPrefs.SetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveDialogueTextKey), textToSave ?? string.Empty);
-        PlayerPrefs.Save();
-    }
-
-    private bool RestoreDialogueTextFromSave()
-    {
-        string savedDialogueText = PlayerPrefs.GetString(GameSaveSystem.GetScopedKey(GameSaveSystem.SaveDialogueTextKey), string.Empty);
-        if (string.IsNullOrWhiteSpace(savedDialogueText))
-        {
-            return false;
-        }
-
-        _isTyping = false;
-        string localizedText = GameLocalization.T(savedDialogueText);
-        _currentTypingText = localizedText;
-        dialogueBox.text = localizedText;
-        RefreshDialogueWindowSize(localizedText, true);
-        return true;
     }
 
     private void RefreshDialogueWindowSize(string previewText = null, bool immediate = false)
@@ -2585,7 +2462,7 @@ public class ScriptReader : MonoBehaviour
             }
 
             GameSaveSystem.MarkLoadFromSave();
-            string sceneName = GameSaveSystem.GetSavedSceneName("Game", slot);
+            string sceneName = GameSaveSystem.GetSavedSceneName(SceneNames.Game, slot);
             EnsureNormalTimeScale();
             SceneTransitionFader.LoadScene(sceneName);
         }

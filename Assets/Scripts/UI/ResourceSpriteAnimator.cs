@@ -109,7 +109,7 @@ public sealed class ResourceSpriteAnimator : MonoBehaviour
             return;
         }
 
-        _frames = Resources.LoadAll<Sprite>(resourcePath);
+        _frames = GameResourceLoader.LoadAll<Sprite>(resourcePath);
         if (_frames == null || _frames.Length == 0)
         {
             return;

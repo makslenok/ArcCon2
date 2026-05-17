@@ -3,13 +3,15 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
+/// <summary>
+/// Управляет мини-игрой сопоставления арканов и предметов, включая выбор карт, таймер и возврат в сюжет.
+/// </summary>
 public class ArcanaSyncMiniGameController : MonoBehaviour
 {
     [Header("Flow")]
-    [SerializeField] private string fallbackStorySceneName = "Game";
+    [SerializeField] private string fallbackStorySceneName = SceneNames.Game;
     [SerializeField] private bool autoStartOnAwake = true;
     [SerializeField] private bool autoReturnToStoryOnWin = true;
     [SerializeField] private float autoReturnDelayOnWin = 1.2f;
@@ -54,21 +56,21 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     [Serializable]
     private class CardSlot
     {
-        public string cardId;
-        public string displayName;
-        [TextArea] public string description;
-        public Button button;
-        public Image icon;
-        public TMP_Text label;
+        public string cardId = string.Empty;
+        public string displayName = string.Empty;
+        [TextArea] public string description = string.Empty;
+        public Button button = null;
+        public Image icon = null;
+        public TMP_Text label = null;
     }
 
     [Serializable]
     private class ScanObjectSlot
     {
-        public string objectId;
-        public Button button;
-        public Image icon;
-        public TMP_Text label;
+        public string objectId = string.Empty;
+        public Button button = null;
+        public Image icon = null;
+        public TMP_Text label = null;
     }
 
     private readonly Dictionary<string, string> _fixedMatchByCard = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -180,7 +182,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     public void ReturnToStory()
     {
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
-        SceneManager.LoadScene(sceneName);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 
     private void BindButtons()

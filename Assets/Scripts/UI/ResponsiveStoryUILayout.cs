@@ -307,7 +307,7 @@ public class ResponsiveStoryUILayout : MonoBehaviour
             return _choiceFontAsset;
         }
 
-        _choiceFontAsset = Resources.Load<TMP_FontAsset>("Fonts & Materials/Comorant/Montserrat-Regular SDF");
+        _choiceFontAsset = GameResourceLoader.LoadTmpFont("Fonts & Materials/Comorant/Montserrat-Regular SDF");
         return _choiceFontAsset != null ? _choiceFontAsset : fallback;
     }
 
@@ -406,7 +406,7 @@ public class ResponsiveStoryUILayout : MonoBehaviour
             return _nameFontAsset;
         }
 
-        Font sourceFont = Resources.Load<Font>("Fonts & Materials/Comorant/CormorantSC-Regular");
+        Font sourceFont = GameResourceLoader.LoadFont("Fonts & Materials/Comorant/CormorantSC-Regular");
         if (sourceFont == null)
         {
             return fallback;
