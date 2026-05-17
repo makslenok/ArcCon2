@@ -24,6 +24,14 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     [SerializeField] private Button restartButton;
     [SerializeField] private Button returnButton;
 
+    [Header("End Overlay")]
+    [SerializeField] private Vector2 endOverlaySize = new Vector2(760f, 220f);
+    [SerializeField] private float endOverlayFadeDuration = 0.45f;
+    [SerializeField] private float endOverlayHoldDuration = 1.1f;
+    [SerializeField] private Color endOverlayBackdropColor = new Color(0.18f, 0.04f, 0.28f, 0.72f);
+    [SerializeField] private Color successTextColor = new Color(0.95f, 0.74f, 0.34f, 1f);
+    [SerializeField] private Color failureTextColor = new Color(0.78f, 0.78f, 0.84f, 1f);
+
     [Header("Card Inspect")]
     [SerializeField] private bool showCardInspectOnSelect = true;
     [SerializeField] private GameObject cardInspectPanel;
@@ -37,8 +45,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     [SerializeField] private Image matchAnimationImagePrefab;
     [SerializeField] private float matchFlyDuration = 0.35f;
     [SerializeField] private AnimationCurve matchFlyCurve = null;
-    [SerializeField] private bool keepMatchedObjectOnCard = true;
-    [SerializeField] private float matchedObjectScale = 0.42f;
+    [SerializeField] private Color matchedCardTint = new Color(0.28f, 0.28f, 0.32f, 1f);
 
     [Header("Timer")]
     [SerializeField] private float roundDurationSeconds = 45f;
@@ -81,12 +88,15 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     };
 
     private readonly HashSet<string> _matchedCards = new HashSet<string>(StringComparer.Ordinal);
-    private readonly List<Image> _cardMarkers = new List<Image>();
 
     private CardSlot _selectedCard;
     private bool _roundActive;
     private float _timeLeftSeconds;
     private Coroutine _autoReturnCoroutine;
+    private Coroutine _endOverlayCoroutine;
+    private CanvasGroup _endOverlayGroup;
+    private Image _endOverlayImage;
+    private TMP_Text _endOverlayText;
 
     private void Awake()
     {
@@ -120,12 +130,17 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             StopCoroutine(_autoReturnCoroutine);
             _autoReturnCoroutine = null;
         }
+        if (_endOverlayCoroutine != null)
+        {
+            StopCoroutine(_endOverlayCoroutine);
+            _endOverlayCoroutine = null;
+        }
 
         _matchedCards.Clear();
         _selectedCard = null;
         _timeLeftSeconds = Mathf.Max(1f, roundDurationSeconds);
         _roundActive = ValidateSetup();
-        ClearCardMarkers();
+        ResetCardAndObjectVisuals();
 
         if (!_roundActive)
         {
@@ -148,11 +163,13 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             ScanObjectSlot slot = scanObjects[i];
             if (slot != null && slot.label != null)
             {
-                slot.label.text = slot.objectId;
+                slot.label.text = string.Empty;
+                slot.label.gameObject.SetActive(false);
             }
         }
 
         SetResult(string.Empty);
+        HideEndOverlay();
         SetProgress("0/3");
         SetHint("Выберите карту, затем объект.");
         UpdateTimerVisual();
@@ -171,11 +188,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         if (_timeLeftSeconds <= 0f)
         {
-            _roundActive = false;
-            _selectedCard = null;
-            RefreshSelectionVisual();
-            SetResult("Провал");
-            SetHint("Время вышло.");
+            FinishRound(false);
         }
     }
 
@@ -305,25 +318,18 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             return;
         }
 
-        StartCoroutine(HandleCorrectMatchCoroutine(_selectedCard, obj));
-        _matchedCards.Add(_selectedCard.cardId);
+        CardSlot matchedCard = _selectedCard;
+        StartCoroutine(HandleCorrectMatchCoroutine(matchedCard, obj));
+        _matchedCards.Add(matchedCard.cardId);
+        HideMatchedObject(obj);
+        SetCardMatchedVisual(matchedCard, true);
         _selectedCard = null;
         RefreshSelectionVisual();
         UpdateProgress();
 
         if (_matchedCards.Count >= 3)
         {
-            _roundActive = false;
-            SetResult("Успех");
-            SetHint("Все 3 пары собраны.");
-            if (autoReturnToStoryOnWin)
-            {
-                if (_autoReturnCoroutine != null)
-                {
-                    StopCoroutine(_autoReturnCoroutine);
-                }
-                _autoReturnCoroutine = StartCoroutine(AutoReturnToStoryCoroutine());
-            }
+            FinishRound(true);
         }
         else
         {
@@ -388,21 +394,6 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         flyRect.anchoredPosition = end;
 
-        if (keepMatchedObjectOnCard)
-        {
-            Image marker = Instantiate(matchAnimationImagePrefab, cardImage.transform);
-            marker.gameObject.SetActive(true);
-            marker.sprite = sourceImage.sprite;
-            marker.raycastTarget = false;
-            RectTransform markerRect = marker.rectTransform;
-            markerRect.anchorMin = new Vector2(0.5f, 0.5f);
-            markerRect.anchorMax = new Vector2(0.5f, 0.5f);
-            markerRect.pivot = new Vector2(0.5f, 0.5f);
-            markerRect.anchoredPosition = Vector2.zero;
-            markerRect.localScale = Vector3.one * Mathf.Max(0.05f, matchedObjectScale);
-            _cardMarkers.Add(marker);
-        }
-
         Destroy(flyImage.gameObject);
     }
 
@@ -437,8 +428,17 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
             ColorBlock cb = slot.button.colors;
             bool selected = _selectedCard == slot;
-            cb.normalColor = selected ? new Color(0.85f, 0.95f, 1f, 1f) : Color.white;
+            bool matched = _matchedCards.Contains(slot.cardId);
+            Color normal = matched ? matchedCardTint : Color.white;
+            cb.normalColor = selected ? new Color(0.85f, 0.95f, 1f, 1f) : normal;
+            cb.disabledColor = matchedCardTint;
             slot.button.colors = cb;
+            slot.button.interactable = !matched;
+
+            if (slot.icon != null)
+            {
+                slot.icon.color = matched ? matchedCardTint : Color.white;
+            }
         }
     }
 
@@ -542,17 +542,228 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         }
     }
 
-    private void ClearCardMarkers()
+    private void HideMatchedObject(ScanObjectSlot obj)
     {
-        for (int i = 0; i < _cardMarkers.Count; i++)
+        if (obj == null)
         {
-            if (_cardMarkers[i] != null)
+            return;
+        }
+
+        if (obj.button != null)
+        {
+            obj.button.gameObject.SetActive(false);
+        }
+        else if (obj.icon != null)
+        {
+            obj.icon.gameObject.SetActive(false);
+        }
+    }
+
+    private void SetCardMatchedVisual(CardSlot card, bool matched)
+    {
+        if (card == null)
+        {
+            return;
+        }
+
+        if (card.button != null)
+        {
+            card.button.interactable = !matched;
+        }
+
+        if (card.icon != null)
+        {
+            card.icon.color = matched ? matchedCardTint : Color.white;
+        }
+    }
+
+    private void ResetCardAndObjectVisuals()
+    {
+        for (int i = 0; i < cardSlots.Count; i++)
+        {
+            SetCardMatchedVisual(cardSlots[i], false);
+        }
+
+        for (int i = 0; i < scanObjects.Count; i++)
+        {
+            ScanObjectSlot obj = scanObjects[i];
+            if (obj == null)
             {
-                Destroy(_cardMarkers[i].gameObject);
+                continue;
+            }
+
+            if (obj.button != null)
+            {
+                obj.button.gameObject.SetActive(true);
+            }
+            else if (obj.icon != null)
+            {
+                obj.icon.gameObject.SetActive(true);
+            }
+
+            if (obj.label != null)
+            {
+                obj.label.text = string.Empty;
+                obj.label.gameObject.SetActive(false);
+            }
+        }
+    }
+
+    private void FinishRound(bool success)
+    {
+        if (!_roundActive && _endOverlayCoroutine != null)
+        {
+            return;
+        }
+
+        _roundActive = false;
+        _selectedCard = null;
+        HideInspect();
+        RefreshSelectionVisual();
+        SetResult(string.Empty);
+        SetHint(success ? "Все 3 пары собраны." : "Время вышло.");
+
+        if (_autoReturnCoroutine != null)
+        {
+            StopCoroutine(_autoReturnCoroutine);
+            _autoReturnCoroutine = null;
+        }
+        if (_endOverlayCoroutine != null)
+        {
+            StopCoroutine(_endOverlayCoroutine);
+        }
+
+        _endOverlayCoroutine = StartCoroutine(EndOverlayCoroutine(success));
+    }
+
+    private IEnumerator EndOverlayCoroutine(bool success)
+    {
+        EnsureEndOverlay();
+
+        if (_endOverlayText != null)
+        {
+            _endOverlayText.text = success ? "Успех" : "Провал";
+            _endOverlayText.color = success ? successTextColor : failureTextColor;
+        }
+
+        if (_endOverlayImage != null)
+        {
+            _endOverlayImage.color = endOverlayBackdropColor;
+        }
+
+        if (_endOverlayGroup != null)
+        {
+            _endOverlayGroup.gameObject.SetActive(true);
+            _endOverlayGroup.alpha = 0f;
+            _endOverlayGroup.blocksRaycasts = true;
+
+            float duration = Mathf.Max(0.01f, endOverlayFadeDuration);
+            float elapsed = 0f;
+            while (elapsed < duration)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                _endOverlayGroup.alpha = Mathf.Clamp01(elapsed / duration);
+                yield return null;
+            }
+
+            _endOverlayGroup.alpha = 1f;
+        }
+
+        yield return new WaitForSeconds(Mathf.Max(0f, endOverlayHoldDuration));
+
+        _endOverlayCoroutine = null;
+        if (success ? autoReturnToStoryOnWin : true)
+        {
+            ReturnToStory();
+        }
+    }
+
+    private void EnsureEndOverlay()
+    {
+        if (_endOverlayGroup != null)
+        {
+            return;
+        }
+
+        Canvas canvas = ResolveOverlayCanvas();
+        RectTransform parent = canvas != null ? canvas.transform as RectTransform : transform as RectTransform;
+        if (parent == null)
+        {
+            return;
+        }
+
+        GameObject overlay = new GameObject("EndOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(CanvasGroup));
+        RectTransform rect = overlay.GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = endOverlaySize;
+        rect.localScale = Vector3.one;
+        rect.SetAsLastSibling();
+
+        _endOverlayImage = overlay.GetComponent<Image>();
+        _endOverlayImage.color = endOverlayBackdropColor;
+        _endOverlayImage.type = Image.Type.Sliced;
+
+        _endOverlayGroup = overlay.GetComponent<CanvasGroup>();
+        _endOverlayGroup.alpha = 0f;
+        _endOverlayGroup.blocksRaycasts = true;
+
+        GameObject labelObject = new GameObject("Label", typeof(RectTransform));
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        labelRect.SetParent(rect, false);
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = Vector2.zero;
+        labelRect.offsetMax = Vector2.zero;
+
+        _endOverlayText = labelObject.AddComponent<TextMeshProUGUI>();
+        _endOverlayText.alignment = TextAlignmentOptions.Center;
+        _endOverlayText.enableAutoSizing = true;
+        _endOverlayText.fontSizeMin = 42f;
+        _endOverlayText.fontSizeMax = 96f;
+        _endOverlayText.raycastTarget = false;
+        if (resultText != null)
+        {
+            _endOverlayText.font = resultText.font;
+            _endOverlayText.fontSharedMaterial = resultText.fontSharedMaterial;
+        }
+
+        overlay.SetActive(false);
+    }
+
+    private Canvas ResolveOverlayCanvas()
+    {
+        Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas != null)
+        {
+            return canvas;
+        }
+
+        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        for (int i = 0; i < canvases.Length; i++)
+        {
+            if (canvases[i] != null && canvases[i].renderMode != RenderMode.WorldSpace)
+            {
+                return canvases[i];
             }
         }
 
-        _cardMarkers.Clear();
+        return null;
+    }
+
+    private void HideEndOverlay()
+    {
+        if (_endOverlayGroup == null)
+        {
+            return;
+        }
+
+        _endOverlayGroup.alpha = 0f;
+        _endOverlayGroup.blocksRaycasts = false;
+        _endOverlayGroup.gameObject.SetActive(false);
     }
 
     private IEnumerator AutoReturnToStoryCoroutine()

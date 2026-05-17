@@ -2117,6 +2117,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ArcanaSyncMiniGameController
   fallbackStorySceneName: Game
   autoStartOnAwake: 1
+  autoReturnToStoryOnWin: 1
+  autoReturnDelayOnWin: 1.2
   hintText: {fileID: 0}
   progressText: {fileID: 0}
   resultText: {fileID: 1215411873}
@@ -2140,7 +2142,7 @@ MonoBehaviour:
     m_RotationOrder: 4
   keepMatchedObjectOnCard: 1
   matchedObjectScale: 0.42
-  roundDurationSeconds: 45
+  roundDurationSeconds: 70
   useTimer: 1
   timerSecondTensImage: {fileID: 28480800}
   timerSecondOnesImage: {fileID: 1304795276}
@@ -2158,22 +2160,19 @@ MonoBehaviour:
   cardSlots:
   - cardId: FOOL
     displayName: "\u0428\u0443\u0442"
-    description: "\u041F\u0440\u0438\u0434\u0443\u043C\u0430\u0442\u044C \u043F\u043E\u0434\u0432\u043E\u0434\u043A\u0443
-      \u043A \u0440\u043E\u0431\u043E\u0442\u0443"
+    description: "Мягкий страж с пуговичным взглядом сидит на полу. В его швах спрятан первый шаг."
     button: {fileID: 679776974}
     icon: {fileID: 1101587448}
     label: {fileID: 1181678841}
   - cardId: HERMIT
     displayName: "\u041E\u0442\u0448\u0435\u043B\u044C\u043D\u0438\u043A"
-    description: "\u041F\u0440\u0438\u0434\u0443\u043C\u0430\u0442\u044C \u043F\u043E\u0434\u0432\u043E\u0434\u043A\u0443
-      \u043A \u041A\u043E\u043D\u0441\u043F\u0435\u043A\u0442\u0443"
+    description: "Там, где рука собирала мысли в строки, ищи бумажный след: тетрадь, что помнит путь."
     button: {fileID: 1531412074}
     icon: {fileID: 930895240}
     label: {fileID: 1847445386}
   - cardId: CHARIOT
     displayName: "\u041A\u043E\u043B\u0435\u0441\u043D\u0438\u0446\u0430"
-    description: "\u041F\u0440\u0438\u0434\u0443\u043C\u0430\u0442\u044C \u043F\u043E\u0434\u0432\u043E\u0434\u043A\u0443
-      \u043A \u0442\u0435\u043B\u0435\u0444\u043E\u043D\u0443"
+    description: "Маленькая колесница без колёс ждёт на столе: стеклянный экран зовёт в дорогу одним касанием."
     button: {fileID: 1234493958}
     icon: {fileID: 450593154}
     label: {fileID: 1297751495}
@@ -3073,7 +3072,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &1275785985
 RectTransform:
   m_ObjectHideFlags: 0

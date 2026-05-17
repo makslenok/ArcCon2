@@ -49,9 +49,33 @@ public static class MobileAutoLayoutBootstrapper
             Canvas canvas = scaler.GetComponent<Canvas>();
             if (canvas != null && canvas.renderMode != RenderMode.WorldSpace)
             {
-                EnsureSafeAreaRoot(canvas);
+                if (IsHidenTaroScene())
+                {
+                    ConfigureHidenTaroCanvas(canvas);
+                }
+                else
+                {
+                    EnsureSafeAreaRoot(canvas);
+                }
             }
         }
+    }
+
+    private static void ConfigureHidenTaroCanvas(Canvas canvas)
+    {
+        RectTransform canvasRect = canvas.transform as RectTransform;
+        if (canvasRect == null)
+        {
+            return;
+        }
+
+        HidenTaroResponsiveLayout layout = canvasRect.GetComponent<HidenTaroResponsiveLayout>();
+        if (layout == null)
+        {
+            layout = canvasRect.gameObject.AddComponent<HidenTaroResponsiveLayout>();
+        }
+
+        layout.Apply();
     }
 
     private static void EnsureSafeAreaRoot(Canvas canvas)
@@ -68,23 +92,41 @@ public static class MobileAutoLayoutBootstrapper
             safeAreaRoot = CreateSafeAreaRoot(canvasRect);
         }
 
+        bool isHidenTaro = IsHidenTaroScene();
         SafeAreaFitter safeAreaFitter = safeAreaRoot.GetComponent<SafeAreaFitter>();
-        if (safeAreaFitter == null)
+        if (isHidenTaro)
         {
-            safeAreaFitter = safeAreaRoot.gameObject.AddComponent<SafeAreaFitter>();
+            if (safeAreaFitter != null)
+            {
+                safeAreaFitter.enabled = false;
+            }
+
+            StretchToParent(safeAreaRoot);
+        }
+        else
+        {
+            if (safeAreaFitter == null)
+            {
+                safeAreaFitter = safeAreaRoot.gameObject.AddComponent<SafeAreaFitter>();
+            }
+
+            safeAreaFitter.enabled = true;
+            safeAreaFitter.Apply();
         }
 
-        safeAreaFitter.Apply();
         ConfigureFullBleedChildren(canvasRect);
         MoveSafeAreaChildren(canvasRect, safeAreaRoot);
 
-        UniversalResponsiveUILayout responsiveLayout = safeAreaRoot.GetComponent<UniversalResponsiveUILayout>();
-        if (responsiveLayout == null)
+        if (!isHidenTaro)
         {
-            responsiveLayout = safeAreaRoot.gameObject.AddComponent<UniversalResponsiveUILayout>();
-        }
+            UniversalResponsiveUILayout responsiveLayout = safeAreaRoot.GetComponent<UniversalResponsiveUILayout>();
+            if (responsiveLayout == null)
+            {
+                responsiveLayout = safeAreaRoot.gameObject.AddComponent<UniversalResponsiveUILayout>();
+            }
 
-        responsiveLayout.Apply();
+            responsiveLayout.Apply();
+        }
 
         if (HasSettingsButton(safeAreaRoot) && HasMainMenuButtons(safeAreaRoot))
         {
@@ -144,12 +186,24 @@ public static class MobileAutoLayoutBootstrapper
         GameObject root = new GameObject(SafeAreaRootName, typeof(RectTransform));
         RectTransform rootRect = root.GetComponent<RectTransform>();
         rootRect.SetParent(canvasRect, false);
-        rootRect.anchorMin = Vector2.zero;
-        rootRect.anchorMax = Vector2.one;
-        rootRect.offsetMin = Vector2.zero;
-        rootRect.offsetMax = Vector2.zero;
+        StretchToParent(rootRect);
         rootRect.SetAsLastSibling();
         return rootRect;
+    }
+
+    private static void StretchToParent(RectTransform rect)
+    {
+        if (rect == null)
+        {
+            return;
+        }
+
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.localScale = Vector3.one;
     }
 
     private static void MoveSafeAreaChildren(RectTransform canvasRect, RectTransform safeAreaRoot)
@@ -177,6 +231,11 @@ public static class MobileAutoLayoutBootstrapper
 
     private static bool ShouldRemainFullBleed(Transform child)
     {
+        if (IsHidenTaroScene())
+        {
+            return false;
+        }
+
         if (child.GetComponent("FullBleedUI") != null)
         {
             return true;
@@ -268,6 +327,11 @@ public static class MobileAutoLayoutBootstrapper
         }
 
         return false;
+    }
+
+    private static bool IsHidenTaroScene()
+    {
+        return SceneManager.GetActiveScene().name == SceneNames.HidenTaro;
     }
 
     private static bool HasSettingsButton(RectTransform root)
