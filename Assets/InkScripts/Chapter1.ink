@@ -138,15 +138,23 @@ VAR ivan_trust = 0
 (Сцена 3. Первый расклад.)
 (Камера приложения активна. Марк наводит её на конспект «ТФКП. Семестр 4».)
 # phone_return:scene3_after_scan
-# phone_button:show
 (На экране появляется кнопка открытия телефона. Чтобы продолжить, нужно открыть приложение и нажать «Сканировать».)
 * [Ждать]
 -> scene3_wait_phone
+* [Нажать кнопку]
+-> scene3_open_phone_choice
+
+=== scene3_open_phone_choice ===
+Откройте телефон и завершите сканирование, чтобы продолжить сюжет.
+    -> scene3_open_phone_choice
 
 === scene3_wait_phone ===
 {Character("None")}
 Откройте телефон и завершите сканирование, чтобы продолжить сюжет.
-    -> scene3_wait_phone
+* [Ждать]
+-> scene3_wait_phone
+* [Нажать кнопку]
+-> scene3_open_phone_choice
 
 === scene3_after_scan ===
 # phone_button:hide

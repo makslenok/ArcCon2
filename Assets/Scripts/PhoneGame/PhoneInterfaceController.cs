@@ -21,19 +21,20 @@ public class PhoneInterfaceController : MonoBehaviour
 
     [Header("Prepared Scan Background")]
     [SerializeField] private Sprite preparedScanBackground;
-    [SerializeField] private string preparedScanBackgroundResource = "PhoneInterface/ScanBackground";
+    [SerializeField] private string preparedScanBackgroundResource = "PhoneInterface/ScanBackground/Конспект для скана";
     [SerializeField] private Sprite preparedScannedBackground;
     [SerializeField] private string preparedScannedBackgroundResource = "PhoneInterface/ScanBackgroundAfter";
 
     [Header("Prepared Scan Result")]
     [SerializeField] private string scanResultTarotName = "Отшельник";
     [TextArea(2, 6)]
-    [SerializeField] private string scanResultTarotDescription = "Путь к знанию и уединению. Ответы приходят, когда замедляешься.";
+    [SerializeField] private string scanResultTarotDescription = "Путь к истинному знанию лежит через одиночество.";
     [SerializeField] private Sprite scanResultTarotCardSprite;
+    [SerializeField] private string scanResultTarotCardResource = "Tarot/Hermit";
 
     [Header("Scan Flow")]
-    [SerializeField] private bool autoReturnToStoryAfterScan = true;
-    [SerializeField] private float autoReturnDelayAfterScan = 0.35f;
+    [SerializeField] private float scanDuration = 2.2f;
+    [SerializeField] private float revealPauseDuration = 0.35f;
 
     [Header("Tarot UI")]
     [SerializeField] private TMP_Text tarotNameText;
@@ -45,7 +46,32 @@ public class PhoneInterfaceController : MonoBehaviour
     [SerializeField] private string fallbackStorySceneName = SceneNames.Game;
 
     private bool _tarotOpenedFromScan;
-    private Coroutine _autoReturnCoroutine;
+    private bool _isScanning;
+    private Coroutine _scanCoroutine;
+    private RectTransform _scanOverlayRoot;
+    private RectTransform _scanEffectRoot;
+    private RectTransform _scanLine;
+    private TMP_Text _scanStatusText;
+    private Image _cameraHintBackdrop;
+    private Image _resultCardImage;
+    private TMP_Text _resultNameText;
+    private TMP_Text _resultDescriptionText;
+    private TMP_Text _resultLinkText;
+    private GameObject _resultPanel;
+    private Button _continueButton;
+    private readonly ArrayList _scanParticles = new ArrayList();
+    private Coroutine _scanButtonPulseCoroutine;
+    private Coroutine _hintBackdropPulseCoroutine;
+    private static Sprite _generatedCircleSprite;
+
+    private const float ScanButtonSize = 162f;
+
+    private const string ScanStatusAnalyzing = "Анализ сигнатуры...";
+    private const string ScanStatusBinding = "Построение связи...";
+    private const string ScanPromptText = "Нажмите на кнопку\nчтобы сканировать объект";
+    private const string ScanResultLinkText = "Связь установлена.\nОбъект привязан: Алиса С.";
+    private const string RequiredScanBackgroundResource = "PhoneInterface/ScanBackground/Конспект для скана";
+    private const string RequiredHermitCardResource = "Tarot/Hermit";
 
     private readonly TarotCardData[] _deck =
     {
@@ -78,6 +104,19 @@ public class PhoneInterfaceController : MonoBehaviour
         ShowHome();
     }
 
+    private void OnRectTransformDimensionsChange()
+    {
+        ApplyCameraScanAutoLayout();
+    }
+
+    private void LateUpdate()
+    {
+        if (cameraScanScreen != null && cameraScanScreen.activeInHierarchy)
+        {
+            ApplyCameraScanAutoLayout();
+        }
+    }
+
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
@@ -99,7 +138,11 @@ public class PhoneInterfaceController : MonoBehaviour
     {
         PrepareCameraScanScreen();
         ApplyPreparedScanBackground();
-        SetCameraHint("Нажмите кнопку «Сканировать».");
+        ApplyCameraScanAutoLayout();
+        StartCoroutine(ApplyCameraScanAutoLayoutNextFrame());
+        SetCameraHintVisible(true);
+        SetCameraHint(ScanPromptText);
+        ResetScanOverlay();
         ShowOnly(cameraScanScreen);
     }
 
@@ -150,21 +193,19 @@ public class PhoneInterfaceController : MonoBehaviour
 
     public void RunPreparedScan()
     {
-        ApplyScannedBackground();
-        ApplyPreparedScanResult();
-        SetCameraHint("Сканирование завершено.");
-
-        if (!autoReturnToStoryAfterScan)
+        if (_isScanning)
         {
             return;
         }
 
-        if (_autoReturnCoroutine != null)
+        if (_scanCoroutine != null)
         {
-            StopCoroutine(_autoReturnCoroutine);
+            StopCoroutine(_scanCoroutine);
         }
 
-        _autoReturnCoroutine = StartCoroutine(ReturnToStoryAfterScanCoroutine());
+        SetCameraHintVisible(false);
+        StopScanButtonPulse();
+        _scanCoroutine = StartCoroutine(PreparedScanCoroutine());
     }
 
     private void ShowOnly(GameObject target)
@@ -191,6 +232,21 @@ public class PhoneInterfaceController : MonoBehaviour
             return;
         }
 
+        RectMask2D viewportMask = cameraScanScreen.GetComponent<RectMask2D>();
+        if (viewportMask != null)
+        {
+            viewportMask.enabled = false;
+        }
+
+        Image viewportImage = cameraScanScreen.GetComponent<Image>();
+        if (viewportImage == null)
+        {
+            viewportImage = cameraScanScreen.AddComponent<Image>();
+        }
+
+        viewportImage.color = Color.black;
+        viewportImage.raycastTarget = false;
+
         if (cameraBackgroundImage == null)
         {
             cameraBackgroundImage = CreateBackgroundImage(cameraScanScreen.transform);
@@ -201,6 +257,8 @@ public class PhoneInterfaceController : MonoBehaviour
             cameraHintText = CreateHintText(cameraScanScreen.transform);
         }
 
+        EnsureCameraHintBackdrop();
+
         if (cameraScanButton == null)
         {
             cameraScanButton = CreateScanButton(cameraScanScreen.transform);
@@ -208,9 +266,22 @@ public class PhoneInterfaceController : MonoBehaviour
 
         if (cameraScanButton != null)
         {
+            cameraScanButton.gameObject.SetActive(true);
+            cameraScanButton.transform.SetAsLastSibling();
+            ConfigureScanButtonVisual(cameraScanButton);
+            StartScanButtonPulse();
             cameraScanButton.onClick.RemoveListener(RunPreparedScan);
             cameraScanButton.onClick.AddListener(RunPreparedScan);
         }
+
+        EnsureGeneratedScanUi();
+        ApplyCameraScanAutoLayout();
+    }
+
+    private IEnumerator ApplyCameraScanAutoLayoutNextFrame()
+    {
+        yield return null;
+        ApplyCameraScanAutoLayout();
     }
 
     private GameObject CreateCameraScanRoot()
@@ -220,7 +291,7 @@ public class PhoneInterfaceController : MonoBehaviour
             return null;
         }
 
-        GameObject scanRoot = new GameObject("CameraScanScreen", typeof(RectTransform));
+        GameObject scanRoot = new GameObject("ScanViewport", typeof(RectTransform));
         scanRoot.transform.SetParent(homeScreen.transform.parent, false);
 
         RectTransform rect = scanRoot.GetComponent<RectTransform>();
@@ -246,7 +317,8 @@ public class PhoneInterfaceController : MonoBehaviour
 
         Image image = bgObject.GetComponent<Image>();
         image.raycastTarget = false;
-        image.preserveAspect = true;
+        image.preserveAspect = false;
+        bgObject.transform.SetAsFirstSibling();
         return image;
     }
 
@@ -256,14 +328,14 @@ public class PhoneInterfaceController : MonoBehaviour
         hintObject.transform.SetParent(parent, false);
 
         RectTransform hintRect = hintObject.GetComponent<RectTransform>();
-        hintRect.anchorMin = new Vector2(0.1f, 0.8f);
-        hintRect.anchorMax = new Vector2(0.9f, 0.9f);
+        hintRect.anchorMin = new Vector2(0.11f, 0.84f);
+        hintRect.anchorMax = new Vector2(0.89f, 0.89f);
         hintRect.offsetMin = Vector2.zero;
         hintRect.offsetMax = Vector2.zero;
 
         TextMeshProUGUI text = hintObject.AddComponent<TextMeshProUGUI>();
         text.text = "";
-        text.fontSize = 38f;
+        text.fontSize = 18f;
         text.alignment = TextAlignmentOptions.Center;
         text.color = Color.white;
         text.textWrappingMode = TextWrappingModes.Normal;
@@ -276,29 +348,16 @@ public class PhoneInterfaceController : MonoBehaviour
         buttonObject.transform.SetParent(parent, false);
 
         RectTransform buttonRect = buttonObject.GetComponent<RectTransform>();
-        buttonRect.anchorMin = new Vector2(0.3f, 0.08f);
-        buttonRect.anchorMax = new Vector2(0.7f, 0.17f);
-        buttonRect.offsetMin = Vector2.zero;
-        buttonRect.offsetMax = Vector2.zero;
+        buttonRect.anchorMin = new Vector2(0.5f, 0.1f);
+        buttonRect.anchorMax = new Vector2(0.5f, 0.1f);
+        buttonRect.anchoredPosition = Vector2.zero;
+        buttonRect.sizeDelta = new Vector2(ScanButtonSize, ScanButtonSize);
 
         Image buttonImage = buttonObject.GetComponent<Image>();
-        buttonImage.color = new Color(0.13f, 0.5f, 0.86f, 0.95f);
+        buttonImage.color = new Color(1f, 1f, 1f, 0.01f);
 
         Button button = buttonObject.GetComponent<Button>();
-
-        GameObject labelObject = new GameObject("Label", typeof(RectTransform));
-        labelObject.transform.SetParent(buttonObject.transform, false);
-        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
-        labelRect.anchorMin = Vector2.zero;
-        labelRect.anchorMax = Vector2.one;
-        labelRect.offsetMin = Vector2.zero;
-        labelRect.offsetMax = Vector2.zero;
-
-        TextMeshProUGUI label = labelObject.AddComponent<TextMeshProUGUI>();
-        label.text = GameLocalization.T("Сканировать");
-        label.fontSize = 34f;
-        label.alignment = TextAlignmentOptions.Center;
-        label.color = Color.white;
+        ConfigureScanButtonVisual(button);
 
         return button;
     }
@@ -310,16 +369,23 @@ public class PhoneInterfaceController : MonoBehaviour
             return;
         }
 
-        Sprite bg = preparedScanBackground;
+        Sprite bg = GameResourceLoader.LoadSprite(RequiredScanBackgroundResource);
         if (bg == null && !string.IsNullOrWhiteSpace(preparedScanBackgroundResource))
         {
             bg = GameResourceLoader.LoadSprite(preparedScanBackgroundResource);
+        }
+
+        if (bg == null)
+        {
+            bg = preparedScanBackground;
         }
 
         if (bg != null)
         {
             cameraBackgroundImage.sprite = bg;
             cameraBackgroundImage.color = Color.white;
+            cameraBackgroundImage.preserveAspect = false;
+            ApplyBackgroundAspectFill();
             return;
         }
 
@@ -333,7 +399,12 @@ public class PhoneInterfaceController : MonoBehaviour
             return;
         }
 
-        Sprite bg = preparedScannedBackground;
+        Sprite bg = GameResourceLoader.LoadSprite(RequiredScanBackgroundResource);
+        if (bg == null)
+        {
+            bg = preparedScannedBackground;
+        }
+
         if (bg == null && !string.IsNullOrWhiteSpace(preparedScannedBackgroundResource))
         {
             bg = GameResourceLoader.LoadSprite(preparedScannedBackgroundResource);
@@ -343,6 +414,8 @@ public class PhoneInterfaceController : MonoBehaviour
         {
             cameraBackgroundImage.sprite = bg;
             cameraBackgroundImage.color = Color.white;
+            cameraBackgroundImage.preserveAspect = false;
+            ApplyBackgroundAspectFill();
             return;
         }
 
@@ -366,6 +439,38 @@ public class PhoneInterfaceController : MonoBehaviour
         {
             tarotCardImage.sprite = scanResultTarotCardSprite;
         }
+
+        Sprite resultCard = scanResultTarotCardSprite;
+        if (resultCard == null)
+        {
+            resultCard = GameResourceLoader.LoadSprite(RequiredHermitCardResource);
+        }
+
+        if (resultCard == null && !string.IsNullOrWhiteSpace(scanResultTarotCardResource))
+        {
+            resultCard = GameResourceLoader.LoadSprite(scanResultTarotCardResource);
+        }
+
+        if (_resultCardImage != null && resultCard != null)
+        {
+            _resultCardImage.sprite = resultCard;
+            _resultCardImage.color = Color.white;
+        }
+
+        if (_resultNameText != null)
+        {
+            _resultNameText.text = GameLocalization.T(scanResultTarotName);
+        }
+
+        if (_resultDescriptionText != null)
+        {
+            _resultDescriptionText.text = GameLocalization.T(scanResultTarotDescription);
+        }
+
+        if (_resultLinkText != null)
+        {
+            _resultLinkText.text = GameLocalization.T(ScanResultLinkText);
+        }
     }
 
     private void SetCameraHint(string text)
@@ -379,12 +484,665 @@ public class PhoneInterfaceController : MonoBehaviour
     private void HandleLanguageChanged()
     {
         GameLocalization.ApplyToScene();
+        if (_scanStatusText != null && _scanStatusText.gameObject.activeSelf)
+        {
+            _scanStatusText.text = GameLocalization.T(_isScanning ? ScanStatusAnalyzing : string.Empty);
+        }
     }
 
-    private IEnumerator ReturnToStoryAfterScanCoroutine()
+    private IEnumerator PreparedScanCoroutine()
     {
-        yield return new WaitForSeconds(Mathf.Max(0f, autoReturnDelayAfterScan));
-        _autoReturnCoroutine = null;
-        ReturnToStory();
+        _isScanning = true;
+        EnsureGeneratedScanUi();
+        HideResultPanel();
+        SetScanEffectsVisible(true);
+
+        yield return PlayScanButtonPressAnimation();
+
+        if (cameraScanButton != null)
+        {
+            cameraScanButton.interactable = false;
+            cameraScanButton.gameObject.SetActive(false);
+        }
+
+        if (_scanOverlayRoot != null)
+        {
+            _scanOverlayRoot.gameObject.SetActive(true);
+        }
+
+        SetCameraHint(ScanStatusAnalyzing);
+
+        float duration = Mathf.Max(0.1f, scanDuration);
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            float normalized = Mathf.Clamp01(elapsed / duration);
+            UpdateScanAnimation(normalized);
+            yield return null;
+        }
+
+        SetCameraHint(ScanStatusBinding);
+        yield return new WaitForSeconds(Mathf.Max(0f, revealPauseDuration));
+
+        ApplyScannedBackground();
+        ApplyPreparedScanResult();
+        SetCameraHint("Сканирование завершено.");
+        SetScanEffectsVisible(false);
+        ShowResultPanel();
+
+        _isScanning = false;
+        _scanCoroutine = null;
+
+        // The story continues only after the player presses the generated Continue button.
+    }
+
+    private void EnsureGeneratedScanUi()
+    {
+        if (cameraScanScreen == null || _scanOverlayRoot != null)
+        {
+            return;
+        }
+
+        _scanOverlayRoot = CreateRect("GeneratedScanOverlay", cameraScanScreen.transform, Vector2.zero, Vector2.one, Color.clear);
+        _scanOverlayRoot.gameObject.SetActive(false);
+
+        _scanEffectRoot = CreateRect("ScanEffectRoot", _scanOverlayRoot, Vector2.zero, Vector2.one, Color.clear);
+
+        CreateRect("TopShade", _scanEffectRoot, new Vector2(0f, 0.78f), Vector2.one, new Color(0f, 0f, 0f, 0.35f));
+        CreateRect("BottomShade", _scanEffectRoot, Vector2.zero, new Vector2(1f, 0.18f), new Color(0f, 0f, 0f, 0.45f));
+
+        RectTransform frame = CreateRect("ViewfinderFrame", _scanEffectRoot, new Vector2(0.08f, 0.2f), new Vector2(0.92f, 0.76f), Color.clear);
+        Color frameColor = new Color(0.1f, 0.95f, 0.85f, 0.85f);
+        CreateAnchoredLine("TopFrameLine", frame, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, 4f), frameColor);
+        CreateAnchoredLine("BottomFrameLine", frame, Vector2.zero, new Vector2(1f, 0f), new Vector2(0f, 4f), frameColor);
+        CreateAnchoredLine("LeftFrameLine", frame, Vector2.zero, new Vector2(0f, 1f), new Vector2(4f, 0f), frameColor);
+        CreateAnchoredLine("RightFrameLine", frame, new Vector2(1f, 0f), Vector2.one, new Vector2(4f, 0f), frameColor);
+
+        _scanLine = CreateRect("ScanLine", frame, new Vector2(0.03f, 0.5f), new Vector2(0.97f, 0.5f), new Color(0.2f, 1f, 0.9f, 0.8f));
+        _scanLine.sizeDelta = new Vector2(0f, 8f);
+
+        _scanStatusText = CreateText("ScanStatus", _scanEffectRoot, new Vector2(0.04f, 0.77f), new Vector2(0.96f, 0.9f), 56f, TextAlignmentOptions.Center);
+        _scanStatusText.color = new Color(0.82f, 1f, 0.96f, 0.95f);
+
+        CreateScanParticles(frame);
+        CreateResultPanel(_scanOverlayRoot);
+        ApplyCameraScanAutoLayout();
+    }
+
+    private void CreateResultPanel(Transform parent)
+    {
+        RectTransform panel = CreateRect("ScanResultPanel", parent, new Vector2(0.04f, 0.05f), new Vector2(0.96f, 0.94f), new Color(0.02f, 0.03f, 0.07f, 0.94f));
+        _resultPanel = panel.gameObject;
+
+        RectTransform cardRect = CreateRect("ResultCard", panel, new Vector2(0.25f, 0.58f), new Vector2(0.75f, 0.92f), Color.clear);
+        _resultCardImage = cardRect.GetComponent<Image>();
+        _resultCardImage.preserveAspect = true;
+
+        _resultNameText = CreateText("ResultName", panel, new Vector2(0.04f, 0.48f), new Vector2(0.96f, 0.59f), 81f, TextAlignmentOptions.Center);
+        _resultNameText.fontStyle = FontStyles.Bold;
+
+        _resultDescriptionText = CreateText("ResultDescription", panel, new Vector2(0.04f, 0.32f), new Vector2(0.96f, 0.47f), 51f, TextAlignmentOptions.Center);
+        _resultLinkText = CreateText("ResultLink", panel, new Vector2(0.04f, 0.17f), new Vector2(0.96f, 0.32f), 51f, TextAlignmentOptions.Center);
+        _resultLinkText.color = new Color(0.95f, 0.82f, 0.45f, 1f);
+
+        _continueButton = CreateTextButton("ContinueButton", panel, new Vector2(0.08f, 0.035f), new Vector2(0.92f, 0.16f), "Продолжить");
+        _continueButton.onClick.RemoveListener(ReturnToStory);
+        _continueButton.onClick.AddListener(ReturnToStory);
+
+        HideResultPanel();
+    }
+
+    private void CreateScanParticles(Transform parent)
+    {
+        string[] glyphs = { "✦", "○", "△", "◇", "01", "10", "☉" };
+        for (int i = 0; i < 14; i++)
+        {
+            TMP_Text particle = CreateText("ScanParticle", parent, new Vector2(0f, 0f), new Vector2(0f, 0f), Random.Range(16f, 26f), TextAlignmentOptions.Center);
+            particle.text = glyphs[i % glyphs.Length];
+            particle.color = new Color(0.4f, 1f, 0.86f, 0.35f);
+            RectTransform rect = particle.rectTransform;
+            rect.anchorMin = rect.anchorMax = new Vector2(Random.Range(0.08f, 0.92f), Random.Range(0.08f, 0.92f));
+            rect.sizeDelta = new Vector2(70f, 42f);
+            _scanParticles.Add(rect);
+        }
+    }
+
+    private void UpdateScanAnimation(float normalized)
+    {
+        if (_scanLine != null)
+        {
+            float y = Mathf.PingPong(normalized * 2.4f, 1f);
+            _scanLine.anchorMin = new Vector2(0.03f, y);
+            _scanLine.anchorMax = new Vector2(0.97f, y);
+        }
+
+        if (_scanStatusText != null)
+        {
+            int progress = Mathf.RoundToInt(normalized * 100f);
+            _scanStatusText.text = $"{GameLocalization.T(ScanStatusAnalyzing)} {progress}%";
+        }
+
+        for (int i = 0; i < _scanParticles.Count; i++)
+        {
+            RectTransform particle = _scanParticles[i] as RectTransform;
+            if (particle == null)
+            {
+                continue;
+            }
+
+            float pulse = Mathf.PingPong((Time.time * 0.7f) + (i * 0.13f), 1f);
+            particle.localScale = Vector3.one * Mathf.Lerp(0.8f, 1.15f, pulse);
+            particle.localRotation = Quaternion.Euler(0f, 0f, Mathf.Sin(Time.time + i) * 8f);
+        }
+    }
+
+    private void ResetScanOverlay()
+    {
+        _isScanning = false;
+
+        if (_scanCoroutine != null)
+        {
+            StopCoroutine(_scanCoroutine);
+            _scanCoroutine = null;
+        }
+
+        if (cameraScanButton != null)
+        {
+            cameraScanButton.interactable = true;
+            cameraScanButton.gameObject.SetActive(true);
+            cameraScanButton.transform.SetAsLastSibling();
+            StartScanButtonPulse();
+        }
+
+        SetCameraHintVisible(true);
+
+        if (_scanOverlayRoot != null)
+        {
+            _scanOverlayRoot.gameObject.SetActive(false);
+        }
+
+        SetScanEffectsVisible(false);
+        HideResultPanel();
+    }
+
+    private void ShowResultPanel()
+    {
+        if (_resultPanel != null)
+        {
+            _resultPanel.SetActive(true);
+            _resultPanel.transform.SetAsLastSibling();
+        }
+
+        SetCameraHintVisible(false);
+
+        if (_continueButton != null)
+        {
+            _continueButton.gameObject.SetActive(true);
+        }
+    }
+
+    private void HideResultPanel()
+    {
+        if (_resultPanel != null)
+        {
+            _resultPanel.SetActive(false);
+        }
+    }
+
+    private void SetScanEffectsVisible(bool visible)
+    {
+        if (_scanEffectRoot != null)
+        {
+            _scanEffectRoot.gameObject.SetActive(visible);
+        }
+    }
+
+    private void SetCameraHintVisible(bool visible)
+    {
+        EnsureCameraHintBackdrop();
+
+        if (cameraHintText != null)
+        {
+            cameraHintText.gameObject.SetActive(visible);
+        }
+
+        if (_cameraHintBackdrop != null)
+        {
+            _cameraHintBackdrop.gameObject.SetActive(visible);
+        }
+
+        if (visible)
+        {
+            StartHintBackdropPulse();
+        }
+        else
+        {
+            StopHintBackdropPulse();
+        }
+    }
+
+    private void ApplyCameraScanAutoLayout()
+    {
+        if (cameraScanScreen != null)
+        {
+            cameraScanScreen.transform.SetAsLastSibling();
+
+            RectTransform screenRect = cameraScanScreen.transform as RectTransform;
+            if (screenRect != null)
+            {
+                screenRect.anchorMin = Vector2.zero;
+                screenRect.anchorMax = Vector2.one;
+                screenRect.offsetMin = new Vector2(-120f, -120f);
+                screenRect.offsetMax = new Vector2(120f, 120f);
+                screenRect.pivot = new Vector2(0.5f, 0.5f);
+            }
+        }
+
+        ApplyBackgroundAspectFill();
+        ApplyHintLayout();
+        ApplyScanButtonLayout();
+
+        if (_scanOverlayRoot != null)
+        {
+            _scanOverlayRoot.anchorMin = Vector2.zero;
+            _scanOverlayRoot.anchorMax = Vector2.one;
+            _scanOverlayRoot.offsetMin = Vector2.zero;
+            _scanOverlayRoot.offsetMax = Vector2.zero;
+        }
+    }
+
+    private void ApplyBackgroundAspectFill()
+    {
+        if (cameraBackgroundImage == null || cameraBackgroundImage.sprite == null)
+        {
+            return;
+        }
+
+        RectTransform bgRect = cameraBackgroundImage.rectTransform;
+        bgRect.anchorMin = new Vector2(0.5f, 0.5f);
+        bgRect.anchorMax = new Vector2(0.5f, 0.5f);
+        bgRect.pivot = new Vector2(0.5f, 0.5f);
+        bgRect.anchoredPosition = Vector2.zero;
+        bgRect.anchorMin = Vector2.zero;
+        bgRect.anchorMax = Vector2.one;
+        bgRect.offsetMin = new Vector2(-160f, -160f);
+        bgRect.offsetMax = new Vector2(160f, 160f);
+        cameraBackgroundImage.preserveAspect = false;
+    }
+
+    private void ApplyHintLayout()
+    {
+        if (cameraHintText == null)
+        {
+            return;
+        }
+
+        RectTransform hintRect = cameraHintText.rectTransform;
+        hintRect.anchorMin = new Vector2(0.18f, 0.7f);
+        hintRect.anchorMax = new Vector2(0.82f, 0.94f);
+        hintRect.offsetMin = Vector2.zero;
+        hintRect.offsetMax = Vector2.zero;
+        hintRect.pivot = new Vector2(0.5f, 0.5f);
+
+        cameraHintText.enableAutoSizing = false;
+        cameraHintText.fontSize = 80f;
+        cameraHintText.textWrappingMode = TextWrappingModes.Normal;
+        cameraHintText.alignment = TextAlignmentOptions.Center;
+
+        if (_cameraHintBackdrop != null)
+        {
+            RectTransform backdropRect = _cameraHintBackdrop.rectTransform;
+            backdropRect.anchorMin = hintRect.anchorMin;
+            backdropRect.anchorMax = hintRect.anchorMax;
+            backdropRect.offsetMin = Vector2.zero;
+            backdropRect.offsetMax = Vector2.zero;
+            backdropRect.pivot = hintRect.pivot;
+        }
+    }
+
+    private void ApplyScanButtonLayout()
+    {
+        if (cameraScanButton == null)
+        {
+            return;
+        }
+
+        RectTransform buttonRect = cameraScanButton.transform as RectTransform;
+        if (buttonRect == null)
+        {
+            return;
+        }
+
+        buttonRect.anchorMin = new Vector2(0.5f, 0.1f);
+        buttonRect.anchorMax = new Vector2(0.5f, 0.1f);
+        buttonRect.anchoredPosition = Vector2.zero;
+        buttonRect.sizeDelta = new Vector2(ScanButtonSize, ScanButtonSize);
+        buttonRect.pivot = new Vector2(0.5f, 0.5f);
+    }
+
+    private void EnsureCameraHintBackdrop()
+    {
+        if (cameraHintText == null || _cameraHintBackdrop != null)
+        {
+            return;
+        }
+
+        RectTransform hintRect = cameraHintText.rectTransform;
+        GameObject backdropObject = new GameObject("CameraHintBackdrop", typeof(RectTransform), typeof(Image));
+        backdropObject.transform.SetParent(hintRect.parent, false);
+        backdropObject.transform.SetSiblingIndex(hintRect.GetSiblingIndex());
+
+        RectTransform backdropRect = backdropObject.GetComponent<RectTransform>();
+        backdropRect.anchorMin = hintRect.anchorMin;
+        backdropRect.anchorMax = hintRect.anchorMax;
+        backdropRect.anchoredPosition = hintRect.anchoredPosition;
+        backdropRect.sizeDelta = hintRect.sizeDelta + new Vector2(24f, 10f);
+        backdropRect.pivot = hintRect.pivot;
+
+        _cameraHintBackdrop = backdropObject.GetComponent<Image>();
+        _cameraHintBackdrop.color = new Color(0.44f, 0.08f, 0.72f, 0.42f);
+        _cameraHintBackdrop.raycastTarget = false;
+        ApplyHintLayout();
+    }
+
+    private void StartHintBackdropPulse()
+    {
+        if (_cameraHintBackdrop == null || !gameObject.activeInHierarchy)
+        {
+            return;
+        }
+
+        StopHintBackdropPulse();
+        _hintBackdropPulseCoroutine = StartCoroutine(HintBackdropPulseCoroutine());
+    }
+
+    private void StopHintBackdropPulse()
+    {
+        if (_hintBackdropPulseCoroutine != null)
+        {
+            StopCoroutine(_hintBackdropPulseCoroutine);
+            _hintBackdropPulseCoroutine = null;
+        }
+
+        if (_cameraHintBackdrop != null)
+        {
+            _cameraHintBackdrop.color = new Color(0.44f, 0.08f, 0.72f, 0.42f);
+        }
+    }
+
+    private IEnumerator HintBackdropPulseCoroutine()
+    {
+        while (_cameraHintBackdrop != null && _cameraHintBackdrop.gameObject.activeInHierarchy)
+        {
+            float pulse = (Mathf.Sin(Time.unscaledTime * 2.4f) + 1f) * 0.5f;
+            Color from = new Color(0.34f, 0.05f, 0.62f, 0.36f);
+            Color to = new Color(0.62f, 0.18f, 0.86f, 0.55f);
+            _cameraHintBackdrop.color = Color.Lerp(from, to, pulse);
+            yield return null;
+        }
+    }
+
+    private void StartScanButtonPulse()
+    {
+        if (cameraScanButton == null || !cameraScanButton.gameObject.activeInHierarchy || _isScanning)
+        {
+            return;
+        }
+
+        StopScanButtonPulse();
+        _scanButtonPulseCoroutine = StartCoroutine(ScanButtonPulseCoroutine(cameraScanButton.transform));
+    }
+
+    private void StopScanButtonPulse()
+    {
+        if (_scanButtonPulseCoroutine != null)
+        {
+            StopCoroutine(_scanButtonPulseCoroutine);
+            _scanButtonPulseCoroutine = null;
+        }
+
+        if (cameraScanButton != null)
+        {
+            cameraScanButton.transform.localScale = Vector3.one;
+        }
+    }
+
+    private IEnumerator ScanButtonPulseCoroutine(Transform target)
+    {
+        while (target != null && target.gameObject.activeInHierarchy && !_isScanning)
+        {
+            float pulse = (Mathf.Sin(Time.unscaledTime * 3.2f) + 1f) * 0.5f;
+            float scale = Mathf.Lerp(0.9f, 1.14f, pulse);
+            target.localScale = new Vector3(scale, scale, 1f);
+
+            Image glow = target.Find("PulseGlow")?.GetComponent<Image>();
+            if (glow != null)
+            {
+                glow.color = Color.Lerp(
+                    new Color(0.45f, 0.08f, 0.95f, 0.14f),
+                    new Color(0.82f, 0.42f, 1f, 0.52f),
+                    pulse);
+                glow.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.9f, 1.18f, pulse);
+            }
+
+            Image center = target.Find("InnerButton")?.GetComponent<Image>();
+            if (center != null)
+            {
+                center.color = Color.Lerp(
+                    new Color(1f, 1f, 1f, 0.88f),
+                    new Color(1f, 0.95f, 1f, 1f),
+                    pulse);
+            }
+
+            yield return null;
+        }
+
+        if (target != null)
+        {
+            target.localScale = Vector3.one;
+            Image glow = target.Find("PulseGlow")?.GetComponent<Image>();
+            if (glow != null)
+            {
+                glow.rectTransform.localScale = Vector3.one;
+            }
+        }
+    }
+
+    private IEnumerator PlayScanButtonPressAnimation()
+    {
+        if (cameraScanButton == null)
+        {
+            yield break;
+        }
+
+        Transform target = cameraScanButton.transform;
+        float duration = 0.12f;
+        float elapsed = 0f;
+        while (elapsed < duration && target != null)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / duration);
+            float scale = Mathf.Lerp(1f, 0.84f, Mathf.Sin(t * Mathf.PI));
+            target.localScale = new Vector3(scale, scale, 1f);
+            yield return null;
+        }
+
+        if (target != null)
+        {
+            target.localScale = Vector3.one;
+        }
+    }
+
+    private static RectTransform CreateRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Color color)
+    {
+        GameObject obj = new GameObject(name, typeof(RectTransform), typeof(Image));
+        obj.transform.SetParent(parent, false);
+
+        RectTransform rect = obj.GetComponent<RectTransform>();
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image image = obj.GetComponent<Image>();
+        image.color = color;
+        image.raycastTarget = false;
+        return rect;
+    }
+
+    private static RectTransform CreateAnchoredLine(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 size, Color color)
+    {
+        RectTransform line = CreateRect(name, parent, anchorMin, anchorMax, color);
+        line.sizeDelta = size;
+        return line;
+    }
+
+    private static TMP_Text CreateText(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, float fontSize, TextAlignmentOptions alignment)
+    {
+        GameObject obj = new GameObject(name, typeof(RectTransform));
+        obj.transform.SetParent(parent, false);
+
+        RectTransform rect = obj.GetComponent<RectTransform>();
+        rect.anchorMin = anchorMin;
+        rect.anchorMax = anchorMax;
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI text = obj.AddComponent<TextMeshProUGUI>();
+        text.fontSize = fontSize;
+        text.alignment = alignment;
+        text.color = Color.white;
+        text.textWrappingMode = TextWrappingModes.Normal;
+        text.raycastTarget = false;
+        return text;
+    }
+
+    private static Button CreateTextButton(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, string label)
+    {
+        RectTransform rect = CreateRect(name, parent, anchorMin, anchorMax, new Color(0.06f, 0.14f, 0.24f, 0.95f));
+        Image image = rect.GetComponent<Image>();
+        image.raycastTarget = true;
+
+        Button button = rect.gameObject.AddComponent<Button>();
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(0.85f, 1f, 0.95f, 1f);
+        colors.pressedColor = new Color(0.68f, 0.9f, 0.88f, 1f);
+        button.colors = colors;
+
+        TMP_Text text = CreateText("Label", rect, Vector2.zero, Vector2.one, 51f, TextAlignmentOptions.Center);
+        text.text = GameLocalization.T(label);
+        return button;
+    }
+
+    private static void ConfigureScanButtonVisual(Button button)
+    {
+        if (button == null)
+        {
+            return;
+        }
+
+        RectTransform rect = button.transform as RectTransform;
+        if (rect != null)
+        {
+            rect.anchorMin = new Vector2(0.5f, 0.1f);
+            rect.anchorMax = new Vector2(0.5f, 0.1f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(ScanButtonSize, ScanButtonSize);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+        }
+
+        Image rootImage = button.GetComponent<Image>();
+        if (rootImage != null)
+        {
+            rootImage.sprite = null;
+            rootImage.color = new Color(1f, 1f, 1f, 0.01f);
+            rootImage.raycastTarget = true;
+        }
+
+        RemoveGeneratedButtonChildren(button.transform);
+
+        Image glow = CreateCircleImage("PulseGlow", button.transform, new Vector2(1.28f, 1.28f), new Color(0.55f, 0.18f, 1f, 0.26f));
+        glow.raycastTarget = false;
+
+        Image outer = CreateCircleImage("OuterRing", button.transform, Vector2.one, new Color(1f, 1f, 1f, 0.96f));
+        outer.raycastTarget = false;
+
+        Image middle = CreateCircleImage("InnerGap", button.transform, new Vector2(0.78f, 0.78f), new Color(0.02f, 0.03f, 0.05f, 0.62f));
+        middle.raycastTarget = false;
+
+        Image center = CreateCircleImage("InnerButton", button.transform, new Vector2(0.58f, 0.58f), new Color(1f, 1f, 1f, 0.95f));
+        center.raycastTarget = false;
+
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(0.92f, 1f, 0.98f, 1f);
+        colors.pressedColor = new Color(0.78f, 0.9f, 0.88f, 1f);
+        colors.disabledColor = new Color(1f, 1f, 1f, 0.35f);
+        colors.colorMultiplier = 1f;
+        colors.fadeDuration = 0.08f;
+        button.colors = colors;
+        button.transition = Selectable.Transition.ColorTint;
+    }
+
+    private static void RemoveGeneratedButtonChildren(Transform root)
+    {
+        string[] generatedNames = { "PulseGlow", "OuterRing", "InnerGap", "InnerButton", "Label" };
+        foreach (string childName in generatedNames)
+        {
+            Transform child = root.Find(childName);
+            if (child != null)
+            {
+                Destroy(child.gameObject);
+            }
+        }
+    }
+
+    private static Image CreateCircleImage(string name, Transform parent, Vector2 scale, Color color)
+    {
+        GameObject obj = new GameObject(name, typeof(RectTransform), typeof(Image));
+        obj.transform.SetParent(parent, false);
+
+        RectTransform rect = obj.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = new Vector2(ScanButtonSize * scale.x, ScanButtonSize * scale.y);
+        rect.pivot = new Vector2(0.5f, 0.5f);
+
+        Image image = obj.GetComponent<Image>();
+        image.sprite = GetGeneratedCircleSprite();
+        image.color = color;
+        image.preserveAspect = true;
+        return image;
+    }
+
+    private static Sprite GetGeneratedCircleSprite()
+    {
+        if (_generatedCircleSprite != null)
+        {
+            return _generatedCircleSprite;
+        }
+
+        const int size = 96;
+        Texture2D texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        texture.wrapMode = TextureWrapMode.Clamp;
+
+        Vector2 center = new Vector2((size - 1) * 0.5f, (size - 1) * 0.5f);
+        float radius = (size - 2) * 0.5f;
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float distance = Vector2.Distance(new Vector2(x, y), center);
+                float alpha = Mathf.Clamp01(radius + 0.5f - distance);
+                texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+            }
+        }
+
+        texture.Apply();
+        _generatedCircleSprite = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size);
+        return _generatedCircleSprite;
     }
 }

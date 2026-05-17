@@ -96,6 +96,7 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private string phoneSceneName = SceneNames.PhoneInterface;
     [SerializeField] private bool hidePhoneButtonOnStart = true;
     [SerializeField] private string defaultPhoneReturnLabel = "after_phonegame";
+    private const string OpenPhoneChoiceText = "Нажать кнопку";
 
     [Header("Pause Menu")]
     [SerializeField] private GameObject pauseMenuRoot;
@@ -1592,12 +1593,30 @@ public partial class ScriptReader : MonoBehaviour
             return;
         }
 
-        ApplyChoiceEffectsFromText(_StoryScript.currentChoices[choiceIndex].text);
+        string choiceText = _StoryScript.currentChoices[choiceIndex].text;
+        if (IsOpenPhoneChoice(choiceText))
+        {
+            HideAllChoices();
+            dialogueBox.text = string.Empty;
+            RefreshDialogueWindowSize(string.Empty);
+            OpenPhoneScreenFromButton();
+            return;
+        }
+
+        ApplyChoiceEffectsFromText(choiceText);
         _StoryScript.ChooseChoiceIndex(choiceIndex);
         HideAllChoices();
         dialogueBox.text = string.Empty;
         RefreshDialogueWindowSize(string.Empty);
         DisplayNextLine();
+    }
+
+    private bool IsOpenPhoneChoice(string choiceText)
+    {
+        return string.Equals(
+            CleanChoiceText(choiceText),
+            OpenPhoneChoiceText,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private IEnumerator TypeTextCoroutine(string text)
