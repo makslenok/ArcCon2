@@ -2284,11 +2284,11 @@ RectTransform:
   m_LocalScale: {x: 47.3, y: 47.3, z: 47.3}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 760976276}
+  m_Father: {fileID: 1923294275}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -310.83228, y: -184.8637}
+  m_AnchoredPosition: {x: -321.63998, y: -269.60992}
   m_SizeDelta: {x: 3.5645, y: 3.53985}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &622805094
@@ -2807,7 +2807,6 @@ RectTransform:
   m_Children:
   - {fileID: 1927760406}
   - {fileID: 846556923}
-  - {fileID: 622805093}
   m_Father: {fileID: 1923294275}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
@@ -4330,7 +4329,6 @@ MonoBehaviour:
   nameBoxRoot: {fileID: 846556922}
   hideNameBoxForNarration: 1
   stickNameBoxToDialogueTextBox: 1
-  nameBoxTopOffset: 65
   keepNameBoxXPosition: 1
   alternateCharacterSide: 1
   flipCharacterOnMirroredSide: 1
@@ -5757,6 +5755,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1387595339}
+  - {fileID: 622805093}
   - {fileID: 1720147895}
   - {fileID: 1933941594}
   - {fileID: 329535333}
