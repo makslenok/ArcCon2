@@ -306,7 +306,7 @@ public sealed class HidenTaroResponsiveLayout : MonoBehaviour
             TMP_Text closeText = close.GetComponentInChildren<TMP_Text>(true);
             if (closeText != null)
             {
-                closeText.text = "Искать";
+                closeText.text = GameLocalization.T("Искать");
                 closeText.color = inspectCloseTextColor;
                 closeText.alignment = TextAlignmentOptions.Center;
                 closeText.enableAutoSizing = true;

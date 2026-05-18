@@ -97,6 +97,8 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private CanvasGroup _endOverlayGroup;
     private Image _endOverlayImage;
     private TMP_Text _endOverlayText;
+    private GameObject _inspectCardCaptionRoot;
+    private TMP_Text _inspectCardCaptionText;
 
     private void Awake()
     {
@@ -109,8 +111,19 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         HideInspect();
     }
 
+    private void OnEnable()
+    {
+        GameLocalization.LanguageChanged += HandleLanguageChanged;
+    }
+
+    private void OnDisable()
+    {
+        GameLocalization.LanguageChanged -= HandleLanguageChanged;
+    }
+
     private void Start()
     {
+        GameLocalization.ApplyToScene();
         if (autoStartOnAwake)
         {
             StartNewRound();
@@ -120,6 +133,15 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             SetHint("Нажмите «Старт».");
             SetProgress("0/3");
             SetResult(string.Empty);
+        }
+    }
+
+    private void HandleLanguageChanged()
+    {
+        GameLocalization.ApplyToScene();
+        if (_selectedCard != null && cardInspectPanel != null && cardInspectPanel.activeSelf)
+        {
+            ShowInspect(_selectedCard);
         }
     }
 
@@ -154,7 +176,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             CardSlot slot = cardSlots[i];
             if (slot != null && slot.label != null)
             {
-                slot.label.text = string.IsNullOrWhiteSpace(slot.displayName) ? slot.cardId : slot.displayName;
+                slot.label.text = GameLocalization.T(string.IsNullOrWhiteSpace(slot.displayName) ? slot.cardId : slot.displayName);
             }
         }
 
@@ -194,8 +216,17 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     public void ReturnToStory()
     {
+        PrepareForSceneExit();
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
         SceneTransitionFader.LoadScene(sceneName);
+    }
+
+    private void PrepareForSceneExit()
+    {
+        _roundActive = false;
+        HideInspect();
+        HideEndOverlay();
+        SetResult(string.Empty);
     }
 
     private void BindButtons()
@@ -284,7 +315,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         _selectedCard = slot;
         RefreshSelectionVisual();
-        SetHint($"Выбрана карта: {slot.displayName}. Теперь выберите объект.");
+        SetHint(GameLocalization.Format("Выбрана карта: {0}. Теперь выберите объект.", GameLocalization.T(slot.displayName)));
 
         if (showCardInspectOnSelect)
         {
@@ -451,12 +482,12 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         if (cardInspectTitleText != null)
         {
-            cardInspectTitleText.text = card.displayName;
+            cardInspectTitleText.text = GameLocalization.T(card.displayName);
         }
 
         if (cardInspectDescriptionText != null)
         {
-            cardInspectDescriptionText.text = card.description;
+            cardInspectDescriptionText.text = GameLocalization.T(card.description);
         }
 
         if (cardInspectImage != null)
@@ -464,9 +495,76 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             Sprite s = card.icon != null ? card.icon.sprite : null;
             cardInspectImage.sprite = s;
             cardInspectImage.enabled = s != null;
+            UpdateInspectCardCaption(card.displayName);
         }
 
         cardInspectPanel.SetActive(true);
+    }
+
+    private void UpdateInspectCardCaption(string displayName)
+    {
+        if (cardInspectImage == null)
+        {
+            return;
+        }
+
+        EnsureInspectCardCaption();
+        if (_inspectCardCaptionText == null)
+        {
+            return;
+        }
+
+        if (_inspectCardCaptionRoot != null)
+        {
+            _inspectCardCaptionRoot.SetActive(false);
+        }
+
+        _inspectCardCaptionText.text = string.Empty;
+    }
+
+    private void EnsureInspectCardCaption()
+    {
+        if (_inspectCardCaptionText != null || cardInspectImage == null)
+        {
+            return;
+        }
+
+        GameObject caption = new GameObject("LocalizedCardCaption", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        RectTransform rect = caption.GetComponent<RectTransform>();
+        rect.SetParent(cardInspectImage.rectTransform, false);
+        rect.anchorMin = new Vector2(0.18f, 0.02f);
+        rect.anchorMax = new Vector2(0.82f, 0.14f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.localScale = Vector3.one;
+
+        Image backdrop = caption.GetComponent<Image>();
+        backdrop.color = new Color(0.93f, 0.82f, 0.67f, 0.96f);
+
+        GameObject labelObject = new GameObject("Label", typeof(RectTransform));
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        labelRect.SetParent(rect, false);
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = Vector2.zero;
+        labelRect.offsetMax = Vector2.zero;
+        labelRect.localScale = Vector3.one;
+
+        _inspectCardCaptionText = labelObject.AddComponent<TextMeshProUGUI>();
+        _inspectCardCaptionText.alignment = TextAlignmentOptions.Center;
+        _inspectCardCaptionText.enableAutoSizing = true;
+        _inspectCardCaptionText.fontSizeMin = 10f;
+        _inspectCardCaptionText.fontSizeMax = 24f;
+        _inspectCardCaptionText.color = new Color(0.18f, 0.1f, 0.09f, 1f);
+        _inspectCardCaptionText.raycastTarget = false;
+        if (cardInspectTitleText != null)
+        {
+            _inspectCardCaptionText.font = cardInspectTitleText.font;
+            _inspectCardCaptionText.fontSharedMaterial = cardInspectTitleText.fontSharedMaterial;
+        }
+
+        _inspectCardCaptionRoot = caption;
+        _inspectCardCaptionRoot.SetActive(false);
     }
 
     private void HideInspect()
@@ -486,7 +584,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (hintText != null)
         {
-            hintText.text = value;
+            hintText.text = GameLocalization.T(value);
         }
     }
 
@@ -502,7 +600,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         if (resultText != null)
         {
-            resultText.text = value;
+            resultText.text = GameLocalization.T(value);
         }
     }
 
@@ -642,7 +740,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         if (_endOverlayText != null)
         {
-            _endOverlayText.text = success ? "Успех" : "Провал";
+            _endOverlayText.text = GameLocalization.T(success ? "Успех" : "Провал");
             _endOverlayText.color = success ? successTextColor : failureTextColor;
         }
 

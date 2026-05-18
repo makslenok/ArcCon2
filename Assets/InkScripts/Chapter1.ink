@@ -86,7 +86,6 @@ VAR ivan_trust = 0
     Табличка: «15.08.1987 — дата основания лавки».
     Подпись: Введи меня в нужном объекте и откроется частичка тайны
     {StartMiniGame("CalculatorMiniGame")}
-    {AddStat("Благосклонность звёзд", 5)}
     {Character("Mark")}
     Хм какой-то чек и записка? Ладно разберусь с этим дома
     -> scene2_room
@@ -141,12 +140,15 @@ VAR ivan_trust = 0
 # phone_return:scene3_after_scan
 # phone_button:show
 (На экране появляется кнопка открытия телефона. Чтобы продолжить, нужно открыть приложение и нажать «Сканировать».)
+* [Нажать кнопку]
+    -> scene3_wait_phone
 * [Ждать]
--> scene3_wait_phone
+    -> scene3_wait_phone
 
 === scene3_wait_phone ===
 {Character("None")}
 Откройте телефон и завершите сканирование, чтобы продолжить сюжет.
+* [Нажать кнопку]
     -> scene3_wait_phone
 
 === scene3_after_scan ===

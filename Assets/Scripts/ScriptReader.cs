@@ -55,6 +55,12 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private float introExitFadeOutDuration = 0.22f;
     [SerializeField] private bool hideGameplayUiDuringIntro = true;
     [SerializeField] private bool forceBlackCameraBackdropDuringIntro = true;
+    private const string IntroSecondTapQuoteText = "Это была душа, страдающая именно этой двойственностью: скептицизма и глубокого, ничем непоколебимого верования в некоторые свои убеждения и надежды.";
+    private const string IntroSecondTapQuoteAuthor = "Ф. М. Достоевский";
+    private Sprite _introSecondTapOriginalSprite;
+    private Color _introSecondTapOriginalColor;
+    private bool _introSecondTapOriginalCaptured;
+    private TMP_Text _introSecondTapLocalizedText;
 
     [Header("Dialogue UI Split")]
     [SerializeField] private GameObject dialogueTextBoxRoot;
@@ -904,6 +910,7 @@ public partial class ScriptReader : MonoBehaviour
         {
             introVideoRoot.SetActive(true);
             LayoutIntroToSafeArea();
+            GameLocalization.ApplyToScene();
             yield return null;
             LayoutIntroToSafeArea();
         }
@@ -935,6 +942,8 @@ public partial class ScriptReader : MonoBehaviour
             {
                 introSecondTapOverlay.SetActive(true);
                 LayoutIntroToSafeArea();
+                GameLocalization.ApplyToScene();
+                ApplyIntroSecondTapLocalization();
             }
             return;
         }
@@ -944,6 +953,75 @@ public partial class ScriptReader : MonoBehaviour
             _introAwaitingSecondTap = false;
             StartCoroutine(FinishIntroAndStartGameCoroutine());
         }
+    }
+
+    private void ApplyIntroSecondTapLocalization()
+    {
+        if (introSecondTapOverlay == null)
+        {
+            return;
+        }
+
+        Image quoteImage = introSecondTapOverlay.GetComponent<Image>();
+        if (quoteImage != null && !_introSecondTapOriginalCaptured)
+        {
+            _introSecondTapOriginalSprite = quoteImage.sprite;
+            _introSecondTapOriginalColor = quoteImage.color;
+            _introSecondTapOriginalCaptured = true;
+        }
+
+        bool useBakedRussianSprite = GameLocalization.CurrentLanguage == GameLocalization.Russian;
+        if (quoteImage != null)
+        {
+            quoteImage.sprite = useBakedRussianSprite ? _introSecondTapOriginalSprite : null;
+            quoteImage.color = useBakedRussianSprite ? _introSecondTapOriginalColor : new Color(0.09f, 0.09f, 0.1f, 1f);
+        }
+
+        TMP_Text localizedText = EnsureIntroSecondTapLocalizedText();
+        if (localizedText == null)
+        {
+            return;
+        }
+
+        localizedText.gameObject.SetActive(!useBakedRussianSprite);
+        localizedText.text = $"{GameLocalization.T(IntroSecondTapQuoteText)}\n\n{GameLocalization.T(IntroSecondTapQuoteAuthor)}";
+    }
+
+    private TMP_Text EnsureIntroSecondTapLocalizedText()
+    {
+        if (_introSecondTapLocalizedText != null)
+        {
+            return _introSecondTapLocalizedText;
+        }
+
+        if (introSecondTapOverlay == null)
+        {
+            return null;
+        }
+
+        GameObject textObject = new GameObject("LocalizedQuoteText", typeof(RectTransform));
+        RectTransform textRect = textObject.GetComponent<RectTransform>();
+        textRect.SetParent(introSecondTapOverlay.transform, false);
+        textRect.anchorMin = new Vector2(0.08f, 0.14f);
+        textRect.anchorMax = new Vector2(0.92f, 0.78f);
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+        textRect.localScale = Vector3.one;
+
+        _introSecondTapLocalizedText = textObject.AddComponent<TextMeshProUGUI>();
+        _introSecondTapLocalizedText.alignment = TextAlignmentOptions.Center;
+        _introSecondTapLocalizedText.enableAutoSizing = true;
+        _introSecondTapLocalizedText.fontSizeMin = 24f;
+        _introSecondTapLocalizedText.fontSizeMax = 62f;
+        _introSecondTapLocalizedText.color = Color.white;
+        _introSecondTapLocalizedText.raycastTarget = false;
+        if (dialogueBox != null)
+        {
+            _introSecondTapLocalizedText.font = dialogueBox.font;
+            _introSecondTapLocalizedText.fontSharedMaterial = dialogueBox.fontSharedMaterial;
+        }
+
+        return _introSecondTapLocalizedText;
     }
 
     private IEnumerator FinishIntroAndStartGameCoroutine()
@@ -1576,8 +1654,14 @@ public partial class ScriptReader : MonoBehaviour
 
     private string CleanChoiceText(string text)
     {
-        text = text.Trim('"', '«', '»');
-        text = Regex.Replace(text, @"\([^)]+[+-]\d+[^)]*\)", string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        text = Regex.Replace(text, @"\([^)]*[+-]\s*\d+[^)]*\)", string.Empty);
+        text = text.Trim();
+        text = text.Trim('"', '«', '»', '“', '”').Trim();
         return text;
     }
 
@@ -1613,10 +1697,8 @@ public partial class ScriptReader : MonoBehaviour
 
     private bool IsOpenPhoneChoice(string choiceText)
     {
-        return string.Equals(
-            CleanChoiceText(choiceText),
-            OpenPhoneChoiceText,
-            StringComparison.OrdinalIgnoreCase);
+        string cleanedText = CleanChoiceText(choiceText);
+        return string.Equals(cleanedText, OpenPhoneChoiceText, StringComparison.OrdinalIgnoreCase);
     }
 
     private IEnumerator TypeTextCoroutine(string text)
@@ -2559,6 +2641,7 @@ public partial class ScriptReader : MonoBehaviour
 
         UpdateStatsUI();
         RefreshSaveLoadMenuVisual();
+        ApplyIntroSecondTapLocalization();
         if (_isShowingChoices)
         {
             ShowChoices();

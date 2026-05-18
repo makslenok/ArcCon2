@@ -54,6 +54,8 @@ public class PhoneInterfaceController : MonoBehaviour
     private TMP_Text _scanStatusText;
     private Image _cameraHintBackdrop;
     private Image _resultCardImage;
+    private GameObject _resultCardCaptionRoot;
+    private TMP_Text _resultCardCaptionText;
     private TMP_Text _resultNameText;
     private TMP_Text _resultDescriptionText;
     private TMP_Text _resultLinkText;
@@ -457,6 +459,15 @@ public class PhoneInterfaceController : MonoBehaviour
             _resultCardImage.color = Color.white;
         }
 
+        if (_resultCardCaptionText != null)
+        {
+            if (_resultCardCaptionRoot != null)
+            {
+                _resultCardCaptionRoot.SetActive(false);
+            }
+            _resultCardCaptionText.text = string.Empty;
+        }
+
         if (_resultNameText != null)
         {
             _resultNameText.text = GameLocalization.T(scanResultTarotName);
@@ -487,6 +498,11 @@ public class PhoneInterfaceController : MonoBehaviour
         if (_scanStatusText != null && _scanStatusText.gameObject.activeSelf)
         {
             _scanStatusText.text = GameLocalization.T(_isScanning ? ScanStatusAnalyzing : string.Empty);
+        }
+
+        if (_resultPanel != null && _resultPanel.activeSelf)
+        {
+            ApplyPreparedScanResult();
         }
     }
 
@@ -578,6 +594,12 @@ public class PhoneInterfaceController : MonoBehaviour
         RectTransform cardRect = CreateRect("ResultCard", panel, new Vector2(0.25f, 0.58f), new Vector2(0.75f, 0.92f), Color.clear);
         _resultCardImage = cardRect.GetComponent<Image>();
         _resultCardImage.preserveAspect = true;
+        RectTransform captionRoot = CreateRect("LocalizedCardCaption", cardRect, new Vector2(0.18f, 0.02f), new Vector2(0.82f, 0.14f), new Color(0.93f, 0.82f, 0.67f, 0.96f));
+        _resultCardCaptionRoot = captionRoot.gameObject;
+        _resultCardCaptionText = CreateText("Label", captionRoot, Vector2.zero, Vector2.one, 24f, TextAlignmentOptions.Center);
+        _resultCardCaptionText.color = new Color(0.18f, 0.1f, 0.09f, 1f);
+        _resultCardCaptionText.fontStyle = FontStyles.SmallCaps;
+        _resultCardCaptionRoot.SetActive(false);
 
         _resultNameText = CreateText("ResultName", panel, new Vector2(0.04f, 0.48f), new Vector2(0.96f, 0.59f), 81f, TextAlignmentOptions.Center);
         _resultNameText.fontStyle = FontStyles.Bold;

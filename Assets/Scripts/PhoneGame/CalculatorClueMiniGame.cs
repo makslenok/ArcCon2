@@ -66,6 +66,9 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private GameObject _solvedBannerRoot;
     private CanvasGroup _solvedBannerCanvasGroup;
     private TMP_Text _solvedBannerLabel;
+    private GameObject _localizedReceiptOverlayRoot;
+    private TMP_Text _localizedReceiptCodeText;
+    private TMP_Text _localizedReceiptClueText;
 
     private void Start()
     {
@@ -217,6 +220,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
         }
 
         HideReceiptPlaceholders();
+        ApplyReceiptLocalization();
         SetText(receiptText, string.Empty);
         SetText(receiptStatusText, string.Empty);
         SetText(sceneHintText, string.Empty);
@@ -379,6 +383,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
         {
             _solvedBannerLabel.text = GameLocalization.T(solvedBannerText);
         }
+
+        ApplyReceiptLocalization();
     }
 
     private IEnumerator AutoReturnCoroutine()
@@ -465,6 +471,99 @@ public class CalculatorClueMiniGame : MonoBehaviour
         receiptButton.onClick.AddListener(ReturnToStory);
 
         HideReceiptPlaceholders();
+    }
+
+    private void ApplyReceiptLocalization()
+    {
+        if (receiptPanel == null)
+        {
+            return;
+        }
+
+        bool showLocalizedOverlay = receiptPanel.activeInHierarchy && GameLocalization.CurrentLanguage != GameLocalization.Russian;
+        if (!showLocalizedOverlay)
+        {
+            if (_localizedReceiptOverlayRoot != null)
+            {
+                _localizedReceiptOverlayRoot.SetActive(false);
+            }
+
+            return;
+        }
+
+        EnsureLocalizedReceiptOverlay();
+        if (_localizedReceiptOverlayRoot == null)
+        {
+            return;
+        }
+
+        _localizedReceiptOverlayRoot.SetActive(true);
+        _localizedReceiptOverlayRoot.transform.SetAsLastSibling();
+
+        if (_localizedReceiptCodeText != null)
+        {
+            _localizedReceiptCodeText.text = correctCode;
+        }
+
+        if (_localizedReceiptClueText != null)
+        {
+            _localizedReceiptClueText.text = GameLocalization.T(journalClueText);
+        }
+    }
+
+    private void EnsureLocalizedReceiptOverlay()
+    {
+        if (_localizedReceiptOverlayRoot != null || receiptPanel == null)
+        {
+            return;
+        }
+
+        _localizedReceiptOverlayRoot = new GameObject("LocalizedReceiptOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        _localizedReceiptOverlayRoot.transform.SetParent(receiptPanel.transform, false);
+
+        RectTransform overlayRect = _localizedReceiptOverlayRoot.transform as RectTransform;
+        overlayRect.anchorMin = new Vector2(0.16f, 0.16f);
+        overlayRect.anchorMax = new Vector2(0.84f, 0.74f);
+        overlayRect.offsetMin = Vector2.zero;
+        overlayRect.offsetMax = Vector2.zero;
+
+        Image overlayImage = _localizedReceiptOverlayRoot.GetComponent<Image>();
+        overlayImage.color = new Color(0.88f, 0.82f, 0.70f, 0.96f);
+        overlayImage.raycastTarget = false;
+
+        _localizedReceiptCodeText = CreateReceiptOverlayText("Code", 0.57f, 1f, 46f, FontStyles.Normal);
+        _localizedReceiptClueText = CreateReceiptOverlayText("Clue", 0f, 0.54f, 24f, FontStyles.Normal);
+        _localizedReceiptOverlayRoot.SetActive(false);
+    }
+
+    private TMP_Text CreateReceiptOverlayText(string name, float minY, float maxY, float fontSize, FontStyles fontStyle)
+    {
+        GameObject textObject = new GameObject(name, typeof(RectTransform));
+        textObject.transform.SetParent(_localizedReceiptOverlayRoot.transform, false);
+
+        RectTransform textRect = textObject.transform as RectTransform;
+        textRect.anchorMin = new Vector2(0.05f, minY);
+        textRect.anchorMax = new Vector2(0.95f, maxY);
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+
+        TextMeshProUGUI label = textObject.AddComponent<TextMeshProUGUI>();
+        label.alignment = TextAlignmentOptions.Center;
+        label.color = new Color(0.19f, 0.14f, 0.10f, 1f);
+        label.fontSize = fontSize;
+        label.fontStyle = fontStyle;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = 16f;
+        label.fontSizeMax = fontSize;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.raycastTarget = false;
+
+        if (receiptText != null && receiptText.font != null)
+        {
+            label.font = receiptText.font;
+        }
+
+        return label;
     }
 
     private void HideReceiptPlaceholders()
