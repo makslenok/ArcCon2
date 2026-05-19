@@ -10,6 +10,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 {
     [Header("Scene View")]
     [SerializeField] private Image sceneBackgroundImage;
+    [SerializeField] private string calculatorSceneBackgroundPath = "PhoneGame/Calc/Фон для калькулятора";
     [SerializeField] private string fallbackBackgroundName = "MarkRoom";
     [SerializeField] private GameObject calculatorHotspot;
     [SerializeField] private TMP_Text sceneHintText;
@@ -69,6 +70,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private GameObject _localizedReceiptOverlayRoot;
     private TMP_Text _localizedReceiptCodeText;
     private TMP_Text _localizedReceiptClueText;
+    private GameObject _outsideCalculatorCloseTarget;
 
     private void Start()
     {
@@ -77,6 +79,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         _isSolved = false;
         CacheInitialLayout();
+        PrepareOutsideCalculatorCloseTarget();
         PrepareSolvedBanner();
         PrepareReceiptClickTarget();
         LoadStoryBackground();
@@ -90,10 +93,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnCalculatorClicked()
     {
-        if (calculatorUiRoot != null)
-        {
-            calculatorUiRoot.SetActive(true);
-        }
+        SetCalculatorUiVisible(true);
 
         if (_calculatorUiRect != null)
         {
@@ -121,10 +121,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void CloseCalculatorUi()
     {
-        if (calculatorUiRoot != null)
-        {
-            calculatorUiRoot.SetActive(false);
-        }
+        SetCalculatorUiVisible(false);
     }
 
     public void OnDigitPressed(int digit)
@@ -305,13 +302,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        string backgroundName = GameSaveSystem.GetScopedString(GameSaveSystem.MiniGameLaunchBackgroundKey);
-        if (string.IsNullOrWhiteSpace(backgroundName))
-        {
-            backgroundName = GameSaveSystem.GetScopedString(GameSaveSystem.SaveBackgroundKey, fallbackBackgroundName);
-        }
-
-        Sprite bg = GameResourceLoader.LoadBackgroundSprite(backgroundName);
+        Sprite bg = GameResourceLoader.LoadSprite(calculatorSceneBackgroundPath);
 
         if (bg == null && !string.IsNullOrEmpty(fallbackBackgroundName))
         {
@@ -332,10 +323,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
             _revealCoroutine = null;
         }
 
-        if (calculatorUiRoot != null)
-        {
-            calculatorUiRoot.SetActive(false);
-        }
+        SetCalculatorUiVisible(false);
 
         if (_calculatorUiRect != null)
         {
@@ -399,6 +387,66 @@ public class CalculatorClueMiniGame : MonoBehaviour
         if (_calculatorUiRect != null)
         {
             _calculatorUiStartPosition = _calculatorUiRect.anchoredPosition;
+        }
+    }
+
+    private void PrepareOutsideCalculatorCloseTarget()
+    {
+        if (_outsideCalculatorCloseTarget != null || calculatorUiRoot == null)
+        {
+            return;
+        }
+
+        RectTransform parentRect = calculatorUiRoot.transform.parent as RectTransform;
+        if (parentRect == null)
+        {
+            return;
+        }
+
+        _outsideCalculatorCloseTarget = new GameObject("OutsideCalculatorCloseTarget", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        _outsideCalculatorCloseTarget.transform.SetParent(parentRect, false);
+
+        RectTransform targetRect = _outsideCalculatorCloseTarget.transform as RectTransform;
+        targetRect.anchorMin = Vector2.zero;
+        targetRect.anchorMax = Vector2.one;
+        targetRect.offsetMin = Vector2.zero;
+        targetRect.offsetMax = Vector2.zero;
+        targetRect.pivot = new Vector2(0.5f, 0.5f);
+
+        Image targetImage = _outsideCalculatorCloseTarget.GetComponent<Image>();
+        targetImage.color = new Color(1f, 1f, 1f, 0f);
+        targetImage.raycastTarget = true;
+
+        Button targetButton = _outsideCalculatorCloseTarget.GetComponent<Button>();
+        targetButton.transition = Selectable.Transition.None;
+        targetButton.targetGraphic = targetImage;
+        targetButton.onClick.RemoveListener(CloseCalculatorUi);
+        targetButton.onClick.AddListener(CloseCalculatorUi);
+
+        _outsideCalculatorCloseTarget.transform.SetSiblingIndex(calculatorUiRoot.transform.GetSiblingIndex());
+        calculatorUiRoot.transform.SetAsLastSibling();
+        _outsideCalculatorCloseTarget.SetActive(false);
+    }
+
+    private void SetCalculatorUiVisible(bool visible)
+    {
+        if (calculatorUiRoot != null)
+        {
+            calculatorUiRoot.SetActive(visible);
+            if (visible)
+            {
+                calculatorUiRoot.transform.SetAsLastSibling();
+            }
+        }
+
+        if (_outsideCalculatorCloseTarget != null)
+        {
+            _outsideCalculatorCloseTarget.SetActive(visible);
+            if (visible && calculatorUiRoot != null)
+            {
+                _outsideCalculatorCloseTarget.transform.SetSiblingIndex(calculatorUiRoot.transform.GetSiblingIndex());
+                calculatorUiRoot.transform.SetAsLastSibling();
+            }
         }
     }
 
@@ -600,8 +648,16 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        int calculatorIndex = calculatorUiRoot.transform.GetSiblingIndex();
-        receiptPanel.transform.SetSiblingIndex(calculatorIndex);
+        Transform receiptTransform = receiptPanel.transform;
+        Transform calculatorTransform = calculatorUiRoot.transform;
+        if (receiptTransform.parent != calculatorTransform.parent)
+        {
+            return;
+        }
+
+        int calculatorIndex = calculatorTransform.GetSiblingIndex();
+        receiptTransform.SetSiblingIndex(Mathf.Max(0, calculatorIndex - 1));
+        calculatorTransform.SetAsLastSibling();
     }
 
     private void ShowSolvedBanner()
