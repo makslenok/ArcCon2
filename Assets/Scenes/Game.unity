@@ -295,6 +295,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 734374347}
+  - {fileID: 1711013568}
   m_Father: {fileID: 207404168}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
@@ -546,7 +547,6 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 25692817}
-  - {fileID: 1711013568}
   m_Father: {fileID: 796860290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.54222065}
@@ -955,7 +955,7 @@ MonoBehaviour:
   m_charWidthMaxAdj: 0
   m_TextWrappingMode: 1
   m_wordWrappingRatios: 0.4
-  m_overflowMode: 0
+  m_overflowMode: 1
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
@@ -1019,11 +1019,11 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 1059600103}
+  m_Father: {fileID: 696982202}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 223.9, y: -0.000015259}
+  m_AnchoredPosition: {x: 260.45383, y: -2.52915}
   m_SizeDelta: {x: 57.0668, y: 60.0277}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &288063656
@@ -1040,7 +1040,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -1797,10 +1797,10 @@ RectTransform:
   m_Children: []
   m_Father: {fileID: 1927760406}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 2.07, y: -8.8554}
-  m_SizeDelta: {x: 766.9844, y: 145.4847}
+  m_SizeDelta: {x: -87.0156, y: -104.27983}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &428738505
 MonoBehaviour:
@@ -2075,7 +2075,6 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1128384654}
-  - {fileID: 873803758}
   m_Father: {fileID: 796860290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.23777758}
@@ -2701,6 +2700,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1919889239}
+  - {fileID: 288063655}
   m_Father: {fileID: 1059600103}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
@@ -2996,11 +2996,11 @@ RectTransform:
   - {fileID: 1059600103}
   - {fileID: 207404168}
   - {fileID: 501639533}
-  m_Father: {fileID: 1923294275}
+  m_Father: {fileID: 1927760406}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0.5, y: 0.5}
-  m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 57.872513, y: -400.2173}
+  m_AnchorMin: {x: 0.5, y: 0}
+  m_AnchorMax: {x: 0.5, y: 0}
+  m_AnchoredPosition: {x: 68.68024, y: -177.44215}
   m_SizeDelta: {x: 538.8848, y: 449.9583}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &796860291
@@ -3147,11 +3147,11 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 501639533}
+  m_Father: {fileID: 1128384654}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 223.8919, y: 0.19911957}
+  m_AnchoredPosition: {x: 260.45383, y: 0.00083}
   m_SizeDelta: {x: 57.0668, y: 60.0277}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &873803759
@@ -3168,7 +3168,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -3220,7 +3220,7 @@ RectTransform:
   m_GameObject: {fileID: 892525259}
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_LocalScale: {x: 2, y: 2, z: 2}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1726659251}
@@ -3306,7 +3306,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: -5523904490829578716, guid: 54cbfb2d991d2f740a854ec8e11f6fa7, type: 3}
+  m_Sprite: {fileID: -4909003233730685500, guid: 179241d82f666a74bbbaf231e2614eda, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -3572,7 +3572,6 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 696982202}
-  - {fileID: 288063655}
   m_Father: {fileID: 796860290}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.86444485}
@@ -3767,6 +3766,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1355911300}
+  - {fileID: 873803758}
   m_Father: {fileID: 501639533}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 1}
@@ -4602,16 +4602,6 @@ MonoBehaviour:
   choiceText3: {fileID: 1355911301}
   choicePanel: {fileID: 796860289}
   statsText: {fileID: 275248917}
-  autoResizeDialogueWindow: 0
-  dialogueWindowRect: {fileID: 1927760406}
-  dialogueWindowMinHeight: 100
-  dialogueWindowMaxHeight: 300
-  dialogueWindowVerticalPadding: 80
-  smoothDialogueWindowResize: 1
-  dialogueWindowResizeDuration: 0.18
-  bindChoicePanelToDialogueBottom: 1
-  choicePanelRect: {fileID: 796860290}
-  choicePanelBottomSpacing: 8
   openPhoneButton: {fileID: 622805094}
   phoneSceneName: PhoneInterfaceController
   hidePhoneButtonOnStart: 1
@@ -5086,11 +5076,11 @@ RectTransform:
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 207404168}
+  m_Father: {fileID: 25692817}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 223.89258, y: 0}
+  m_AnchoredPosition: {x: 260.45383, y: -0.00064}
   m_SizeDelta: {x: 57.0668, y: 60.0277}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1711013569
@@ -5107,7 +5097,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 1
+  m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -6097,7 +6087,6 @@ RectTransform:
   - {fileID: 329535333}
   - {fileID: 1842641707}
   - {fileID: 420878017}
-  - {fileID: 796860290}
   - {fileID: 275248916}
   - {fileID: 760976276}
   - {fileID: 1726659251}
@@ -6155,6 +6144,7 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 428738504}
+  - {fileID: 796860290}
   m_Father: {fileID: 760976276}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 1}

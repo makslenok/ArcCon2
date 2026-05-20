@@ -85,18 +85,6 @@ public partial class ScriptReader : MonoBehaviour
     [Header("Optional UI")]
     public TMP_Text statsText;
 
-    [Header("Dialogue Window Auto Size")]
-    [SerializeField] private bool autoResizeDialogueWindow = true;
-    [SerializeField] private RectTransform dialogueWindowRect;
-    [SerializeField] private float dialogueWindowMinHeight = 180f;
-    [SerializeField] private float dialogueWindowMaxHeight = 520f;
-    [SerializeField] private float dialogueWindowVerticalPadding = 80f;
-    [SerializeField] private bool smoothDialogueWindowResize = true;
-    [SerializeField] private float dialogueWindowResizeDuration = 0.18f;
-    [SerializeField] private bool bindChoicePanelToDialogueBottom = true;
-    [SerializeField] private RectTransform choicePanelRect;
-    [SerializeField] private float choicePanelBottomSpacing = 16f;
-
     [Header("Phone Button")]
     [SerializeField] private Button openPhoneButton;
     [SerializeField] private string phoneSceneName = SceneNames.PhoneInterface;
@@ -129,7 +117,6 @@ public partial class ScriptReader : MonoBehaviour
     private bool _isShowingChoices;
     private bool _isTyping;
     private string _currentTypingText = string.Empty;
-    private Coroutine _dialogueResizeCoroutine;
     private Coroutine _backgroundFadeCoroutine;
     private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _isPaused;
@@ -586,7 +573,6 @@ public partial class ScriptReader : MonoBehaviour
         choicePanel.SetActive(false);
         _isShowingChoices = false;
         RefreshDialogueWindowSize();
-        UpdateChoicePanelPosition();
     }
 
     public void ChangeCharacter(string charName)
@@ -1614,7 +1600,6 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         choicePanel.SetActive(true);
-        UpdateChoicePanelPosition();
     }
 
     private void HideGameplayUiForPause()
@@ -2094,8 +2079,37 @@ public partial class ScriptReader : MonoBehaviour
 
             pauseAnchor.Apply();
             pauseOpenButton.onClick.RemoveListener(OpenPauseMenu);
-            pauseOpenButton.onClick.AddListener(OpenPauseMenu);
+            pauseOpenButton.onClick.RemoveListener(TogglePauseMenu);
+            if (!HasPersistentPauseButtonListener())
+            {
+                pauseOpenButton.onClick.AddListener(TogglePauseMenu);
+            }
         }
+    }
+
+    private bool HasPersistentPauseButtonListener()
+    {
+        if (pauseOpenButton == null)
+        {
+            return false;
+        }
+
+        int count = pauseOpenButton.onClick.GetPersistentEventCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (pauseOpenButton.onClick.GetPersistentTarget(i) != this)
+            {
+                continue;
+            }
+
+            string methodName = pauseOpenButton.onClick.GetPersistentMethodName(i);
+            if (methodName == nameof(OpenPauseMenu) || methodName == nameof(TogglePauseMenu))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void SetupSaveLoadMenu()
@@ -2235,170 +2249,8 @@ public partial class ScriptReader : MonoBehaviour
 
     private void RefreshDialogueWindowSize(string previewText = null, bool immediate = false)
     {
-        if (!autoResizeDialogueWindow || dialogueBox == null)
-        {
-            UpdateNameBoxPosition();
-            _responsiveStoryLayout?.Apply();
-            return;
-        }
-
-        RectTransform targetRect = dialogueWindowRect;
-        if (targetRect == null)
-        {
-            targetRect = dialogueBox.rectTransform.parent as RectTransform;
-        }
-
-        if (targetRect == null)
-        {
-            UpdateNameBoxPosition();
-            _responsiveStoryLayout?.Apply();
-            return;
-        }
-
-        Canvas.ForceUpdateCanvases();
-
-        float textWidth = dialogueBox.rectTransform.rect.width;
-        if (textWidth <= 1f)
-        {
-            LayoutRebuilder.ForceRebuildLayoutImmediate(dialogueBox.rectTransform);
-            textWidth = dialogueBox.rectTransform.rect.width;
-        }
-
-        string textToMeasure = previewText ?? dialogueBox.text;
-        if (string.IsNullOrEmpty(textToMeasure))
-        {
-            textToMeasure = " ";
-        }
-
-        Vector2 preferred = dialogueBox.GetPreferredValues(textToMeasure, textWidth, Mathf.Infinity);
-        float desiredHeight = Mathf.Clamp(
-            preferred.y + dialogueWindowVerticalPadding,
-            dialogueWindowMinHeight,
-            dialogueWindowMaxHeight);
-
-        if (immediate || !smoothDialogueWindowResize || dialogueWindowResizeDuration <= 0.001f)
-        {
-            if (_dialogueResizeCoroutine != null)
-            {
-                StopCoroutine(_dialogueResizeCoroutine);
-                _dialogueResizeCoroutine = null;
-            }
-
-            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
-            UpdateChoicePanelPosition();
-            UpdateNameBoxPosition();
-            _responsiveStoryLayout?.Apply();
-            return;
-        }
-
-        if (_dialogueResizeCoroutine != null)
-        {
-            StopCoroutine(_dialogueResizeCoroutine);
-        }
-
-        _dialogueResizeCoroutine = StartCoroutine(AnimateDialogueWindowHeight(targetRect, desiredHeight, dialogueWindowResizeDuration));
-    }
-
-    private IEnumerator AnimateDialogueWindowHeight(RectTransform targetRect, float desiredHeight, float duration)
-    {
-        float startHeight = targetRect.rect.height;
-        float elapsed = 0f;
-
-        while (elapsed < duration && targetRect != null)
-        {
-            elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(elapsed / duration);
-            float eased = Mathf.SmoothStep(0f, 1f, t);
-            float newHeight = Mathf.Lerp(startHeight, desiredHeight, eased);
-            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, newHeight);
-            UpdateChoicePanelPosition();
-            UpdateNameBoxPosition();
-            yield return null;
-        }
-
-        if (targetRect != null)
-        {
-            targetRect.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, desiredHeight);
-            UpdateChoicePanelPosition();
-            UpdateNameBoxPosition();
-            _responsiveStoryLayout?.Apply();
-        }
-
-        _dialogueResizeCoroutine = null;
-    }
-
-    private void UpdateChoicePanelPosition()
-    {
-        if (_responsiveStoryLayout != null)
-        {
-            _responsiveStoryLayout.Apply();
-            return;
-        }
-
-        if (!bindChoicePanelToDialogueBottom || choicePanel == null || dialogueBox == null)
-        {
-            return;
-        }
-
-        RectTransform sourceRect = dialogueWindowRect;
-        if (sourceRect == null)
-        {
-            sourceRect = dialogueBox.rectTransform.parent as RectTransform;
-        }
-
-        RectTransform targetRect = choicePanelRect;
-        if (targetRect == null)
-        {
-            targetRect = choicePanel.GetComponent<RectTransform>();
-        }
-
-        if (sourceRect == null || targetRect == null)
-        {
-            return;
-        }
-
-        if (!choicePanel.activeInHierarchy)
-        {
-            return;
-        }
-
-        RectTransform parentRect = targetRect.parent as RectTransform;
-        if (parentRect == null)
-        {
-            return;
-        }
-
-        Vector3[] sourceCorners = new Vector3[4];
-        sourceRect.GetWorldCorners(sourceCorners);
-        Vector3 sourceBottomWorld = (sourceCorners[0] + sourceCorners[3]) * 0.5f;
-
-        Canvas canvas = parentRect.GetComponentInParent<Canvas>();
-        Camera uiCamera = null;
-        if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
-        {
-            uiCamera = canvas.worldCamera;
-        }
-
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                parentRect,
-                RectTransformUtility.WorldToScreenPoint(uiCamera, sourceBottomWorld),
-                uiCamera,
-                out Vector2 sourceBottomLocal))
-        {
-            return;
-        }
-
-        float desiredTopLocalY = sourceBottomLocal.y - choicePanelBottomSpacing;
-        float topOffsetFromPivot = targetRect.rect.height * (1f - targetRect.pivot.y);
-        float desiredAnchoredY = desiredTopLocalY - topOffsetFromPivot;
-
-        Vector2 anchored = targetRect.anchoredPosition;
-        if (Mathf.Abs(anchored.y - desiredAnchoredY) <= 0.01f)
-        {
-            return;
-        }
-
-        targetRect.anchoredPosition = new Vector2(anchored.x, desiredAnchoredY);
+        UpdateNameBoxPosition();
+        _responsiveStoryLayout?.Apply();
     }
 
     private void UpdateStatsUI()

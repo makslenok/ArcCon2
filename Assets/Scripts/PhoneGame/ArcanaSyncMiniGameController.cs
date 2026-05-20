@@ -119,6 +119,14 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private void OnDisable()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
+        StopEndOverlayCoroutine();
+        StopAutoReturnCoroutine();
+    }
+
+    private void OnDestroy()
+    {
+        StopEndOverlayCoroutine();
+        StopAutoReturnCoroutine();
     }
 
     private void Start()
@@ -147,16 +155,8 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     public void StartNewRound()
     {
-        if (_autoReturnCoroutine != null)
-        {
-            StopCoroutine(_autoReturnCoroutine);
-            _autoReturnCoroutine = null;
-        }
-        if (_endOverlayCoroutine != null)
-        {
-            StopCoroutine(_endOverlayCoroutine);
-            _endOverlayCoroutine = null;
-        }
+        StopAutoReturnCoroutine();
+        StopEndOverlayCoroutine();
 
         _matchedCards.Clear();
         _selectedCard = null;
@@ -723,12 +723,11 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         if (_autoReturnCoroutine != null)
         {
-            StopCoroutine(_autoReturnCoroutine);
-            _autoReturnCoroutine = null;
+            StopAutoReturnCoroutine();
         }
         if (_endOverlayCoroutine != null)
         {
-            StopCoroutine(_endOverlayCoroutine);
+            StopEndOverlayCoroutine();
         }
 
         _endOverlayCoroutine = StartCoroutine(EndOverlayCoroutine(success));
@@ -737,6 +736,8 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private IEnumerator EndOverlayCoroutine(bool success)
     {
         EnsureEndOverlay();
+        CanvasGroup overlayGroup = _endOverlayGroup;
+        bool hasOverlay = overlayGroup != null;
 
         if (_endOverlayText != null)
         {
@@ -749,25 +750,42 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             _endOverlayImage.color = endOverlayBackdropColor;
         }
 
-        if (_endOverlayGroup != null)
+        if (overlayGroup != null)
         {
-            _endOverlayGroup.gameObject.SetActive(true);
-            _endOverlayGroup.alpha = 0f;
-            _endOverlayGroup.blocksRaycasts = true;
+            overlayGroup.gameObject.SetActive(true);
+            overlayGroup.alpha = 0f;
+            overlayGroup.blocksRaycasts = true;
 
             float duration = Mathf.Max(0.01f, endOverlayFadeDuration);
             float elapsed = 0f;
             while (elapsed < duration)
             {
+                if (overlayGroup == null)
+                {
+                    _endOverlayCoroutine = null;
+                    yield break;
+                }
+
                 elapsed += Time.unscaledDeltaTime;
-                _endOverlayGroup.alpha = Mathf.Clamp01(elapsed / duration);
+                overlayGroup.alpha = Mathf.Clamp01(elapsed / duration);
                 yield return null;
             }
 
-            _endOverlayGroup.alpha = 1f;
+            if (overlayGroup == null)
+            {
+                _endOverlayCoroutine = null;
+                yield break;
+            }
+
+            overlayGroup.alpha = 1f;
         }
 
         yield return new WaitForSeconds(Mathf.Max(0f, endOverlayHoldDuration));
+        if (this == null || (hasOverlay && overlayGroup == null))
+        {
+            _endOverlayCoroutine = null;
+            yield break;
+        }
 
         _endOverlayCoroutine = null;
         if (success ? autoReturnToStoryOnWin : true)
@@ -862,6 +880,28 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         _endOverlayGroup.alpha = 0f;
         _endOverlayGroup.blocksRaycasts = false;
         _endOverlayGroup.gameObject.SetActive(false);
+    }
+
+    private void StopEndOverlayCoroutine()
+    {
+        if (_endOverlayCoroutine == null)
+        {
+            return;
+        }
+
+        StopCoroutine(_endOverlayCoroutine);
+        _endOverlayCoroutine = null;
+    }
+
+    private void StopAutoReturnCoroutine()
+    {
+        if (_autoReturnCoroutine == null)
+        {
+            return;
+        }
+
+        StopCoroutine(_autoReturnCoroutine);
+        _autoReturnCoroutine = null;
     }
 
     private IEnumerator AutoReturnToStoryCoroutine()

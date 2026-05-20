@@ -23,12 +23,14 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private const string TextMainMenu = "\u0413\u043b\u0430\u0432\u043d\u043e\u0435 \u043c\u0435\u043d\u044e";
     private const string UnifiedRootName = "UnifiedPauseMenu";
     private const string SoundSourceMarker = "SettingsManagedSound";
+    private const string SliderHandleSpritePath = "Pause menu/Star 3";
 
     private static readonly HashSet<int> MusicSourceIds = new HashSet<int>();
     private static readonly HashSet<int> SoundSourceIds = new HashSet<int>();
     private static TMP_FontAsset _titleFont;
     private static TMP_FontAsset _labelFont;
     private static Sprite _roundedSprite;
+    private static Sprite _sliderHandleSprite;
 
     private RectTransform _root;
     private RectTransform _menuRoot;
@@ -170,7 +172,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         Button button = image.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
         button.onClick.AddListener(action);
-        labelText = CreateLabel(label, image.rectTransform, TextAlignmentOptions.Center, false);
+        labelText = CreateLabel(label, image.rectTransform, TextAlignmentOptions.MidlineLeft, false);
         return image.rectTransform;
     }
 
@@ -192,6 +194,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         Image fill = CreateImage("Fill", fillArea, new Color(0.78f, 0.52f, 0.86f, 0.92f));
         RectTransform handleArea = CreateRect("HandleSlideArea", sliderRect);
         Image handle = CreateImage("Handle", handleArea, new Color(0.95f, 0.86f, 1f, 1f));
+        ConfigureSliderFill(fill.rectTransform);
+        ConfigureSliderHandleImage(handle);
         track.raycastTarget = false;
         fill.raycastTarget = false;
         handle.raycastTarget = true;
@@ -239,7 +243,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         Button button = option.gameObject.AddComponent<Button>();
         button.targetGraphic = option;
         button.onClick.AddListener(() => SelectLanguage(language));
-        TMP_Text optionLabel = CreateLabel(label, option.rectTransform, TextAlignmentOptions.Center, false);
+        TMP_Text optionLabel = CreateLabel(label, option.rectTransform, TextAlignmentOptions.MidlineLeft, false);
         if (language == GameLocalization.Russian)
         {
             _russianOptionLabel = optionLabel;
@@ -310,7 +314,16 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
             if (label == _languageValue)
             {
-                Place(label.rectTransform, new Vector2(row.rect.width * 0.38f, rowHeight), new Vector2(row.rect.width * 0.15f, 0f));
+                float valueWidth = row.rect.width * 0.32f;
+                Place(label.rectTransform, new Vector2(valueWidth, rowHeight), new Vector2(row.rect.width * 0.15f, 0f));
+                ConfigureText(label, rowHeight, false);
+                continue;
+            }
+
+            if (label == _languageLabel)
+            {
+                float labelWidth = row.rect.width * 0.31f;
+                Place(label.rectTransform, new Vector2(labelWidth, rowHeight), new Vector2((-row.rect.width * 0.5f) + 28f + labelWidth * 0.5f, 0f));
                 ConfigureText(label, rowHeight, false);
                 continue;
             }
@@ -323,7 +336,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             }
             else
             {
-                Place(label.rectTransform, new Vector2(row.rect.width * 0.78f, rowHeight), Vector2.zero);
+                float labelWidth = row.rect.width - 56f;
+                Place(label.rectTransform, new Vector2(labelWidth, rowHeight), new Vector2((-row.rect.width * 0.5f) + 28f + labelWidth * 0.5f, 0f));
                 ConfigureText(label, rowHeight, false);
             }
         }
@@ -336,9 +350,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             StretchSliderArea(slider.transform.Find("Track") as RectTransform, Mathf.Clamp(rowHeight * 0.16f, 8f, 18f));
             RectTransform fillArea = slider.transform.Find("FillArea") as RectTransform;
             StretchSliderArea(fillArea, Mathf.Clamp(rowHeight * 0.16f, 8f, 18f));
-            ConfigureSliderFill(fillArea != null ? fillArea.Find("Fill") as RectTransform : null);
-            StretchSliderArea(slider.transform.Find("HandleSlideArea") as RectTransform, rowHeight * 0.36f);
-            ConfigureSliderHandle(slider.handleRect, rowHeight * 0.19f, 0f);
+            StretchSliderArea(slider.transform.Find("HandleSlideArea") as RectTransform, rowHeight * 0.58f);
+            ConfigureSliderHandle(slider.handleRect, rowHeight * 0.52f);
         }
 
         if (_languageDropdownPanel != null && row.name == "LanguageRow")
@@ -375,13 +388,14 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             }
 
             float optionHeight = panelSize.y / Mathf.Max(1, _languageDropdownPanel.childCount);
-            Place(option, new Vector2(panelSize.x * 0.94f, optionHeight * 0.86f), new Vector2(0f, panelSize.y * 0.5f - optionHeight * (i + 0.5f)));
-            TMP_Text optionLabel = option.GetComponentInChildren<TMP_Text>(true);
-            if (optionLabel != null)
-            {
-                Place(optionLabel.rectTransform, new Vector2(option.rect.width * 0.9f, option.rect.height), Vector2.zero);
+                Place(option, new Vector2(panelSize.x * 0.94f, optionHeight * 0.86f), new Vector2(0f, panelSize.y * 0.5f - optionHeight * (i + 0.5f)));
+                TMP_Text optionLabel = option.GetComponentInChildren<TMP_Text>(true);
+                if (optionLabel != null)
+                {
+                float labelWidth = option.rect.width - 36f;
+                Place(optionLabel.rectTransform, new Vector2(labelWidth, option.rect.height), new Vector2((-option.rect.width * 0.5f) + 18f + labelWidth * 0.5f, 0f));
                 ConfigureText(optionLabel, rowHeight, false);
-            }
+                }
         }
     }
 
@@ -911,7 +925,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         rect.localScale = Vector3.one;
     }
 
-    private static void ConfigureSliderHandle(RectTransform handle, float width, float height)
+    private static void ConfigureSliderHandle(RectTransform handle, float size)
     {
         if (handle == null)
         {
@@ -919,13 +933,42 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         }
 
         handle.pivot = new Vector2(0.5f, 0.5f);
-        handle.sizeDelta = new Vector2(width, height);
+        handle.sizeDelta = new Vector2(size, size);
         handle.localScale = Vector3.one;
         TMP_Text handleText = handle.GetComponent<TMP_Text>();
         if (handleText != null)
         {
             handleText.raycastTarget = true;
         }
+    }
+
+    private static void ConfigureSliderHandleImage(Image handle)
+    {
+        if (handle == null)
+        {
+            return;
+        }
+
+        Sprite star = GetSliderHandleSprite();
+        if (star != null)
+        {
+            handle.sprite = star;
+        }
+
+        handle.type = Image.Type.Simple;
+        handle.preserveAspect = true;
+        handle.color = Color.white;
+    }
+
+    private static Sprite GetSliderHandleSprite()
+    {
+        if (_sliderHandleSprite != null)
+        {
+            return _sliderHandleSprite;
+        }
+
+        _sliderHandleSprite = GameResourceLoader.LoadSprite(SliderHandleSpritePath);
+        return _sliderHandleSprite;
     }
 
     private static void ConfigureSliderHandleText(TMP_Text handleText, float rowHeight)

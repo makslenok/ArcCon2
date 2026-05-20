@@ -8,6 +8,10 @@ using UnityEngine.UI;
 /// </summary>
 public class CalculatorClueMiniGame : MonoBehaviour
 {
+    private const string DefaultRussianReceiptSpritePath = "PhoneGame/Calc/\u0427\u0435\u043A \u043E\u0442 \u043A\u0430\u043B\u044C\u043A\u0443\u043B\u044F\u0442\u043E\u0440\u0430";
+    private const string DefaultEnglishReceiptSpritePath = "PhoneGame/Calc/\u0427\u0435\u043A(English)";
+    private const string DefaultGermanReceiptSpritePath = "PhoneGame/Calc/\u0427\u0435\u043A(Deutch)";
+
     [Header("Scene View")]
     [SerializeField] private Image sceneBackgroundImage;
     [SerializeField] private string calculatorSceneBackgroundPath = "PhoneGame/Calc/Фон для калькулятора";
@@ -22,11 +26,15 @@ public class CalculatorClueMiniGame : MonoBehaviour
     [SerializeField] private int maxCodeLength = 4;
     [SerializeField] private string correctCode = "1508";
     [SerializeField] private int maxWrongAttempts = 4;
+    [SerializeField] private string calculatorClickSoundName = "Click calc";
 
     [Header("Receipt UI")]
     [SerializeField] private GameObject receiptPanel;
     [SerializeField] private TMP_Text receiptText;
     [SerializeField] private TMP_Text receiptStatusText;
+    [SerializeField] private string russianReceiptSpritePath = DefaultRussianReceiptSpritePath;
+    [SerializeField] private string englishReceiptSpritePath = DefaultEnglishReceiptSpritePath;
+    [SerializeField] private string germanReceiptSpritePath = DefaultGermanReceiptSpritePath;
 
     [Header("Solved Reveal")]
     [SerializeField] private string solvedBannerText = "Звёзды к вам благосклонны";
@@ -67,10 +75,9 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private GameObject _solvedBannerRoot;
     private CanvasGroup _solvedBannerCanvasGroup;
     private TMP_Text _solvedBannerLabel;
-    private GameObject _localizedReceiptOverlayRoot;
-    private TMP_Text _localizedReceiptCodeText;
-    private TMP_Text _localizedReceiptClueText;
+    private Image _receiptPanelImage;
     private GameObject _outsideCalculatorCloseTarget;
+    private AudioClip _calculatorClickClip;
 
     private void Start()
     {
@@ -126,6 +133,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnDigitPressed(int digit)
     {
+        PlayCalculatorClick();
+
         if (_isSolved || _isFailedOut || _enteredCode.Length >= maxCodeLength)
         {
             return;
@@ -136,12 +145,14 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         if (_enteredCode.Length == maxCodeLength)
         {
-            SubmitCode();
+            SubmitCodeInternal();
         }
     }
 
     public void OnClearPressed()
     {
+        PlayCalculatorClick();
+
         if (_isSolved || _isFailedOut)
         {
             return;
@@ -154,6 +165,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     public void OnBackspacePressed()
     {
+        PlayCalculatorClick();
+
         if (_isSolved || _isFailedOut || _enteredCode.Length == 0)
         {
             return;
@@ -164,6 +177,12 @@ public class CalculatorClueMiniGame : MonoBehaviour
     }
 
     public void SubmitCode()
+    {
+        PlayCalculatorClick();
+        SubmitCodeInternal();
+    }
+
+    private void SubmitCodeInternal()
     {
         if (_isFailedOut)
         {
@@ -201,6 +220,19 @@ public class CalculatorClueMiniGame : MonoBehaviour
         }
 
         SetText(statusText, "Неверный код. Попробуйте ещё раз.");
+    }
+
+    private void PlayCalculatorClick()
+    {
+        if (_calculatorClickClip == null)
+        {
+            _calculatorClickClip = GameResourceLoader.LoadSound(calculatorClickSoundName);
+        }
+
+        if (_calculatorClickClip != null)
+        {
+            ResponsiveSettingsMenuLayout.PlaySoundClip(_calculatorClickClip, transform.position);
+        }
     }
 
     public void ShowReceipt()
@@ -388,6 +420,8 @@ public class CalculatorClueMiniGame : MonoBehaviour
         {
             _calculatorUiStartPosition = _calculatorUiRect.anchoredPosition;
         }
+
+        _receiptPanelImage = receiptPanel != null ? receiptPanel.GetComponent<Image>() : null;
     }
 
     private void PrepareOutsideCalculatorCloseTarget()
@@ -528,90 +562,38 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        bool showLocalizedOverlay = receiptPanel.activeInHierarchy && GameLocalization.CurrentLanguage != GameLocalization.Russian;
-        if (!showLocalizedOverlay)
+        if (_receiptPanelImage == null)
         {
-            if (_localizedReceiptOverlayRoot != null)
-            {
-                _localizedReceiptOverlayRoot.SetActive(false);
-            }
-
-            return;
+            _receiptPanelImage = receiptPanel.GetComponent<Image>();
         }
 
-        EnsureLocalizedReceiptOverlay();
-        if (_localizedReceiptOverlayRoot == null)
+        if (_receiptPanelImage == null)
         {
             return;
         }
 
-        _localizedReceiptOverlayRoot.SetActive(true);
-        _localizedReceiptOverlayRoot.transform.SetAsLastSibling();
-
-        if (_localizedReceiptCodeText != null)
+        Sprite receiptSprite = GameResourceLoader.LoadSprite(GetReceiptSpritePath());
+        if (receiptSprite != null)
         {
-            _localizedReceiptCodeText.text = correctCode;
-        }
-
-        if (_localizedReceiptClueText != null)
-        {
-            _localizedReceiptClueText.text = GameLocalization.T(journalClueText);
+            _receiptPanelImage.sprite = receiptSprite;
+            _receiptPanelImage.preserveAspect = true;
+            _receiptPanelImage.SetAllDirty();
         }
     }
 
-    private void EnsureLocalizedReceiptOverlay()
+    private string GetReceiptSpritePath()
     {
-        if (_localizedReceiptOverlayRoot != null || receiptPanel == null)
+        if (GameLocalization.IsEnglish)
         {
-            return;
+            return string.IsNullOrWhiteSpace(englishReceiptSpritePath) ? DefaultEnglishReceiptSpritePath : englishReceiptSpritePath;
         }
 
-        _localizedReceiptOverlayRoot = new GameObject("LocalizedReceiptOverlay", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        _localizedReceiptOverlayRoot.transform.SetParent(receiptPanel.transform, false);
-
-        RectTransform overlayRect = _localizedReceiptOverlayRoot.transform as RectTransform;
-        overlayRect.anchorMin = new Vector2(0.16f, 0.16f);
-        overlayRect.anchorMax = new Vector2(0.84f, 0.74f);
-        overlayRect.offsetMin = Vector2.zero;
-        overlayRect.offsetMax = Vector2.zero;
-
-        Image overlayImage = _localizedReceiptOverlayRoot.GetComponent<Image>();
-        overlayImage.color = new Color(0.88f, 0.82f, 0.70f, 0.96f);
-        overlayImage.raycastTarget = false;
-
-        _localizedReceiptCodeText = CreateReceiptOverlayText("Code", 0.57f, 1f, 46f, FontStyles.Normal);
-        _localizedReceiptClueText = CreateReceiptOverlayText("Clue", 0f, 0.54f, 24f, FontStyles.Normal);
-        _localizedReceiptOverlayRoot.SetActive(false);
-    }
-
-    private TMP_Text CreateReceiptOverlayText(string name, float minY, float maxY, float fontSize, FontStyles fontStyle)
-    {
-        GameObject textObject = new GameObject(name, typeof(RectTransform));
-        textObject.transform.SetParent(_localizedReceiptOverlayRoot.transform, false);
-
-        RectTransform textRect = textObject.transform as RectTransform;
-        textRect.anchorMin = new Vector2(0.05f, minY);
-        textRect.anchorMax = new Vector2(0.95f, maxY);
-        textRect.offsetMin = Vector2.zero;
-        textRect.offsetMax = Vector2.zero;
-
-        TextMeshProUGUI label = textObject.AddComponent<TextMeshProUGUI>();
-        label.alignment = TextAlignmentOptions.Center;
-        label.color = new Color(0.19f, 0.14f, 0.10f, 1f);
-        label.fontSize = fontSize;
-        label.fontStyle = fontStyle;
-        label.enableAutoSizing = true;
-        label.fontSizeMin = 16f;
-        label.fontSizeMax = fontSize;
-        label.textWrappingMode = TextWrappingModes.Normal;
-        label.raycastTarget = false;
-
-        if (receiptText != null && receiptText.font != null)
+        if (GameLocalization.IsGerman)
         {
-            label.font = receiptText.font;
+            return string.IsNullOrWhiteSpace(germanReceiptSpritePath) ? DefaultGermanReceiptSpritePath : germanReceiptSpritePath;
         }
 
-        return label;
+        return string.IsNullOrWhiteSpace(russianReceiptSpritePath) ? DefaultRussianReceiptSpritePath : russianReceiptSpritePath;
     }
 
     private void HideReceiptPlaceholders()
