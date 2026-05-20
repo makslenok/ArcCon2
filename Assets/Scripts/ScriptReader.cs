@@ -67,7 +67,24 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private GameObject nameBoxRoot;
     [SerializeField] private bool hideNameBoxForNarration = true;
     [SerializeField] private bool stickNameBoxToDialogueTextBox = true;
-    [SerializeField] private bool keepNameBoxXPosition = true;
+    [SerializeField] private bool keepNameBoxXPosition = false;
+    [SerializeField] private bool alignNameBoxWithCharacterSide = true;
+
+    [Header("Responsive Dialogue Layout")]
+    [SerializeField, Range(0.2f, 1f)] private float dialogueScreenWidthRatio = 0.9f;
+    [SerializeField, Range(0.2f, 1f)] private float choiceDialogueWidthRatio = 0.9f;
+    [SerializeField] private float dialogueTextLeftInset = 144f;
+    [SerializeField] private float dialogueTextRightInset = 144f;
+    [SerializeField] private float dialogueTextTopInset = 52f;
+    [SerializeField] private float dialogueTextBottomInset = 64f;
+    [SerializeField] private float choiceHorizontalPadding = 34f;
+    [SerializeField] private float choiceVerticalPadding = 28f;
+    [SerializeField] private float choiceRightInset = 24f;
+    [SerializeField] private float choiceFixedSpacing = 18f;
+    [SerializeField] private float choiceTopGap = 18f;
+    [SerializeField] private float minDialogueHeight = 190f;
+    [SerializeField] private float minChoiceHeight = 114.8f;
+    [SerializeField] private float dialogueResizeDuration = 0.18f;
 
     [Header("Character Presentation")]
     [SerializeField] private bool alternateCharacterSide = true;
@@ -118,9 +135,18 @@ public partial class ScriptReader : MonoBehaviour
     private bool _isTyping;
     private string _currentTypingText = string.Empty;
     private Coroutine _backgroundFadeCoroutine;
+    private Coroutine _dialogueResizeCoroutine;
+    private Coroutine _delayedStoryUiCoroutine;
     private ResponsiveStoryUILayout _responsiveStoryLayout;
+    private bool _useUpperDialoguePositionForNextLine;
+    private bool _isDialoguePositionOverridden;
+    private Vector2 _savedDialogueAnchorMin;
+    private Vector2 _savedDialogueAnchorMax;
+    private Vector2 _savedDialoguePivot;
+    private Vector2 _savedDialogueAnchoredPosition;
     private bool _isPaused;
     private bool _isBackgroundTransitionRunning;
+    private bool _isWaitingForTransitionUi;
     private float _backgroundTransitionStartedRealtime;
     private bool _isIntroSequenceRunning;
     private bool _introAwaitingFirstTap;
@@ -143,6 +169,7 @@ public partial class ScriptReader : MonoBehaviour
     private int _visibleCharacterAppearCount;
     private Coroutine _characterFadeCoroutine;
     private SaveLoadMenuMode _saveLoadMenuMode = SaveLoadMenuMode.None;
+    private Vector2Int _lastDialogueScreenSize;
 
     private int _empathy;
     private int _rationality;
@@ -268,6 +295,8 @@ public partial class ScriptReader : MonoBehaviour
 
     private void Update()
     {
+        RefreshBackgroundTransitionGuard();
+
         if (_isIntroSequenceRunning)
         {
             LayoutIntroToSafeArea();
@@ -316,6 +345,12 @@ public partial class ScriptReader : MonoBehaviour
         if (_isPaused)
         {
             HideGameplayUiForPause();
+        }
+
+        Vector2Int screenSize = new Vector2Int(Screen.width, Screen.height);
+        if (screenSize != _lastDialogueScreenSize)
+        {
+            RefreshDialogueWindowSize(dialogueBox != null ? dialogueBox.text : null, true);
         }
     }
 
@@ -1457,11 +1492,18 @@ public partial class ScriptReader : MonoBehaviour
 
     public void DisplayNextLine()
     {
+        if (_isWaitingForTransitionUi)
+        {
+            return;
+        }
+
         if (_isTyping)
         {
             SkipTyping();
             return;
         }
+
+        RestoreDialogueScenePositionIfNeeded();
 
         if (_isShowingChoices)
         {
@@ -1543,8 +1585,15 @@ public partial class ScriptReader : MonoBehaviour
 
     private void StartTyping(string text)
     {
+        if (ShouldDelayStoryUiForTransition())
+        {
+            BeginDelayedStoryUi(() => StartTyping(text));
+            return;
+        }
+
         text = GameLocalization.T(text);
         _currentTypingText = text;
+        ApplyPendingDialoguePositionForNextLine();
         _currentTypingCoroutine = StartCoroutine(TypeTextCoroutine(text));
     }
 
@@ -1563,8 +1612,13 @@ public partial class ScriptReader : MonoBehaviour
 
     private void ShowChoices()
     {
+        if (ShouldDelayStoryUiForTransition())
+        {
+            BeginDelayedStoryUi(ShowChoices);
+            return;
+        }
+
         _isShowingChoices = true;
-        RefreshDialogueWindowSize();
 
         choiceButton1.gameObject.SetActive(false);
         choiceButton2.gameObject.SetActive(false);
@@ -1600,6 +1654,99 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         choicePanel.SetActive(true);
+        RefreshDialogueWindowSize(dialogueBox != null ? dialogueBox.text : null);
+    }
+
+    private bool ShouldDelayStoryUiForTransition()
+    {
+        if (_isBackgroundTransitionRunning)
+        {
+            return true;
+        }
+
+        return backgroundFadeOverlay != null && backgroundFadeOverlay.color.a > 0.01f;
+    }
+
+    private void BeginDelayedStoryUi(Action showAction)
+    {
+        if (_delayedStoryUiCoroutine != null)
+        {
+            StopCoroutine(_delayedStoryUiCoroutine);
+        }
+
+        if (dialogueBox != null)
+        {
+            dialogueBox.text = string.Empty;
+            RefreshDialogueWindowSize(string.Empty, true);
+        }
+
+        _isWaitingForTransitionUi = true;
+        _delayedStoryUiCoroutine = StartCoroutine(DelayedStoryUiCoroutine(showAction));
+    }
+
+    private IEnumerator DelayedStoryUiCoroutine(Action showAction)
+    {
+        while (ShouldDelayStoryUiForTransition())
+        {
+            RefreshBackgroundTransitionGuard();
+            yield return null;
+        }
+
+        _isWaitingForTransitionUi = false;
+        _delayedStoryUiCoroutine = null;
+        showAction?.Invoke();
+    }
+
+    private void ApplyPendingDialoguePositionForNextLine()
+    {
+        if (!_useUpperDialoguePositionForNextLine)
+        {
+            return;
+        }
+
+        _useUpperDialoguePositionForNextLine = false;
+        RectTransform dialogueRect = GetDialogueRect();
+        RectTransform parentRect = dialogueRect != null ? dialogueRect.parent as RectTransform : null;
+        if (dialogueRect == null || parentRect == null)
+        {
+            return;
+        }
+
+        if (!_isDialoguePositionOverridden)
+        {
+            _savedDialogueAnchorMin = dialogueRect.anchorMin;
+            _savedDialogueAnchorMax = dialogueRect.anchorMax;
+            _savedDialoguePivot = dialogueRect.pivot;
+            _savedDialogueAnchoredPosition = dialogueRect.anchoredPosition;
+        }
+
+        _isDialoguePositionOverridden = true;
+        dialogueRect.anchorMin = new Vector2(0.5f, 0.5f);
+        dialogueRect.anchorMax = new Vector2(0.5f, 0.5f);
+        dialogueRect.pivot = new Vector2(0.5f, 0.5f);
+        dialogueRect.anchoredPosition = new Vector2(0f, parentRect.rect.height * 0.25f);
+    }
+
+    private void RestoreDialogueScenePositionIfNeeded()
+    {
+        if (!_isDialoguePositionOverridden)
+        {
+            return;
+        }
+
+        RectTransform dialogueRect = GetDialogueRect();
+        if (dialogueRect == null)
+        {
+            _isDialoguePositionOverridden = false;
+            return;
+        }
+
+        dialogueRect.anchorMin = _savedDialogueAnchorMin;
+        dialogueRect.anchorMax = _savedDialogueAnchorMax;
+        dialogueRect.pivot = _savedDialoguePivot;
+        dialogueRect.anchoredPosition = _savedDialogueAnchoredPosition;
+        _isDialoguePositionOverridden = false;
+        RefreshDialogueWindowSize(dialogueBox != null ? dialogueBox.text : null, true);
     }
 
     private void HideGameplayUiForPause()
@@ -1852,6 +1999,12 @@ public partial class ScriptReader : MonoBehaviour
         if (parts.Length == 2 && parts[0].Equals("phone_return", StringComparison.OrdinalIgnoreCase))
         {
             SetPhoneReturnLabel(parts[1]);
+            return;
+        }
+
+        if (parts.Length == 2 && parts[0].Equals("dialogue_position", StringComparison.OrdinalIgnoreCase))
+        {
+            _useUpperDialoguePositionForNextLine = parts[1].Equals("upper", StringComparison.OrdinalIgnoreCase);
             return;
         }
 
@@ -2249,8 +2402,311 @@ public partial class ScriptReader : MonoBehaviour
 
     private void RefreshDialogueWindowSize(string previewText = null, bool immediate = false)
     {
+        _lastDialogueScreenSize = new Vector2Int(Screen.width, Screen.height);
+        ApplyDialogueWindowLayout(previewText, immediate);
         UpdateNameBoxPosition();
         _responsiveStoryLayout?.Apply();
+    }
+
+    private void ApplyDialogueWindowLayout(string previewText, bool immediate)
+    {
+        RectTransform dialogueRect = GetDialogueRect();
+        if (dialogueRect == null)
+        {
+            return;
+        }
+
+        RectTransform areaRoot = ResolveDialogueLayoutRoot(dialogueRect);
+        Vector2 area = GetDialogueLayoutArea(dialogueRect, areaRoot);
+        if (area.x <= 0f || area.y <= 0f)
+        {
+            area = new Vector2(Mathf.Max(1f, Screen.width), Mathf.Max(1f, Screen.height));
+        }
+
+        float dialogueWidth = Mathf.Max(1f, area.x * dialogueScreenWidthRatio);
+        float textWidth = Mathf.Max(1f, dialogueWidth - dialogueTextLeftInset - dialogueTextRightInset);
+        string text = previewText ?? (dialogueBox != null ? dialogueBox.text : string.Empty);
+        float preferredTextHeight = GetPreferredTextHeight(dialogueBox, text, textWidth);
+        float targetDialogueHeight = Mathf.Max(minDialogueHeight, preferredTextHeight + dialogueTextTopInset + dialogueTextBottomInset);
+
+        RemoveRectMask(dialogueRect);
+        ApplyDialogueRect(dialogueRect, dialogueWidth, targetDialogueHeight, immediate);
+        ApplyDialogueTextRect(dialogueWidth, targetDialogueHeight);
+        ApplyChoiceLayout(dialogueWidth);
+    }
+
+    private RectTransform GetDialogueRect()
+    {
+        if (dialogueTextBoxRoot != null)
+        {
+            return dialogueTextBoxRoot.transform as RectTransform;
+        }
+
+        return dialogueBox != null ? dialogueBox.rectTransform.parent as RectTransform : null;
+    }
+
+    private static RectTransform ResolveDialogueLayoutRoot(RectTransform dialogueRect)
+    {
+        Canvas canvas = dialogueRect != null ? dialogueRect.GetComponentInParent<Canvas>() : null;
+        Transform safeArea = canvas != null ? canvas.transform.Find("SafeAreaRoot") : null;
+        RectTransform safeAreaRect = safeArea as RectTransform;
+        if (safeAreaRect != null)
+        {
+            return safeAreaRect;
+        }
+
+        return canvas != null ? canvas.transform as RectTransform : dialogueRect.parent as RectTransform;
+    }
+
+    private static Vector2 GetDialogueLayoutArea(RectTransform dialogueRect, RectTransform areaRoot)
+    {
+        Vector2 area = areaRoot != null ? areaRoot.rect.size : Vector2.zero;
+        Canvas canvas = dialogueRect != null ? dialogueRect.GetComponentInParent<Canvas>() : null;
+        if (canvas != null && canvas.scaleFactor > 0f)
+        {
+            float screenWidthInCanvas = Screen.width / canvas.scaleFactor;
+            float screenHeightInCanvas = Screen.height / canvas.scaleFactor;
+            area.x = Mathf.Max(area.x, screenWidthInCanvas);
+            area.y = Mathf.Max(area.y, screenHeightInCanvas);
+        }
+
+        return area;
+    }
+
+    private static float GetPreferredTextHeight(TMP_Text textComponent, string text, float width)
+    {
+        if (textComponent == null)
+        {
+            return 0f;
+        }
+
+        string sourceText = text ?? string.Empty;
+        Vector2 preferred = textComponent.GetPreferredValues(sourceText, width, 0f);
+        return Mathf.Max(0f, preferred.y);
+    }
+
+    private void ApplyDialogueRect(RectTransform dialogueRect, float width, float height, bool immediate)
+    {
+        Vector2 targetSize = new Vector2(width, height);
+        if (immediate || dialogueResizeDuration <= 0f || !Application.isPlaying)
+        {
+            if (_dialogueResizeCoroutine != null)
+            {
+                StopCoroutine(_dialogueResizeCoroutine);
+                _dialogueResizeCoroutine = null;
+            }
+
+            dialogueRect.sizeDelta = targetSize;
+            return;
+        }
+
+        if (_dialogueResizeCoroutine != null)
+        {
+            StopCoroutine(_dialogueResizeCoroutine);
+        }
+
+        _dialogueResizeCoroutine = StartCoroutine(AnimateDialogueSize(dialogueRect, targetSize));
+    }
+
+    private IEnumerator AnimateDialogueSize(RectTransform dialogueRect, Vector2 targetSize)
+    {
+        Vector2 startSize = dialogueRect.sizeDelta;
+        float elapsed = 0f;
+        while (elapsed < dialogueResizeDuration)
+        {
+            if (dialogueRect == null)
+            {
+                yield break;
+            }
+
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / dialogueResizeDuration);
+            t = t * t * (3f - (2f * t));
+            dialogueRect.sizeDelta = Vector2.LerpUnclamped(startSize, targetSize, t);
+            UpdateNameBoxPosition();
+            yield return null;
+        }
+
+        if (dialogueRect != null)
+        {
+            dialogueRect.sizeDelta = targetSize;
+            UpdateNameBoxPosition();
+        }
+
+        _dialogueResizeCoroutine = null;
+    }
+
+    private void ApplyDialogueTextRect(float dialogueWidth, float dialogueHeight)
+    {
+        if (dialogueBox == null)
+        {
+            return;
+        }
+
+        float leftInset = Mathf.Min(dialogueTextLeftInset, Mathf.Max(0f, dialogueWidth - 8f));
+        float rightInset = Mathf.Min(dialogueTextRightInset, Mathf.Max(0f, dialogueWidth - leftInset - 8f));
+        float topInset = Mathf.Min(dialogueTextTopInset, Mathf.Max(0f, dialogueHeight - 8f));
+        float bottomInset = Mathf.Min(dialogueTextBottomInset, Mathf.Max(0f, dialogueHeight - topInset - 8f));
+        RectTransform textRect = dialogueBox.rectTransform;
+        if (dialogueTextBoxRoot != null && textRect.parent != dialogueTextBoxRoot.transform)
+        {
+            textRect.SetParent(dialogueTextBoxRoot.transform, false);
+        }
+
+        RemoveRectMask(textRect);
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.pivot = new Vector2(0.5f, 0.5f);
+        textRect.offsetMin = new Vector2(leftInset, bottomInset);
+        textRect.offsetMax = new Vector2(-rightInset, -topInset);
+        textRect.localScale = Vector3.one;
+        textRect.localRotation = Quaternion.identity;
+        dialogueBox.textWrappingMode = TextWrappingModes.Normal;
+        dialogueBox.overflowMode = TextOverflowModes.Truncate;
+        dialogueBox.ForceMeshUpdate(true, true);
+    }
+
+    private static void EnsureRectMask(RectTransform rect)
+    {
+        if (rect == null || rect.GetComponent<RectMask2D>() != null)
+        {
+            return;
+        }
+
+        RectMask2D mask = rect.gameObject.AddComponent<RectMask2D>();
+        mask.padding = Vector4.zero;
+        mask.softness = Vector2Int.zero;
+    }
+
+    private static void RemoveRectMask(RectTransform rect)
+    {
+        if (rect == null)
+        {
+            return;
+        }
+
+        RectMask2D mask = rect.GetComponent<RectMask2D>();
+        if (mask == null)
+        {
+            return;
+        }
+
+        Destroy(mask);
+    }
+
+    private void ApplyChoiceLayout(float dialogueWidth)
+    {
+        if (choicePanel == null)
+        {
+            return;
+        }
+
+        RectTransform panelRect = choicePanel.transform as RectTransform;
+        if (panelRect == null)
+        {
+            return;
+        }
+
+        float choiceWidth = Mathf.Max(1f, dialogueWidth * choiceDialogueWidthRatio);
+        Button[] buttons = { choiceButton1, choiceButton2, choiceButton3 };
+        TMP_Text[] labels = { choiceText1, choiceText2, choiceText3 };
+        float[] heights = GetChoiceHeights(choiceWidth, buttons, labels);
+        float totalHeight = GetStackedChoiceHeight(heights);
+
+        panelRect.anchorMin = new Vector2(0.5f, 0f);
+        panelRect.anchorMax = new Vector2(0.5f, 0f);
+        panelRect.pivot = new Vector2(0.5f, 1f);
+        panelRect.anchoredPosition = new Vector2(0f, -choiceTopGap);
+        panelRect.sizeDelta = new Vector2(dialogueWidth, totalHeight);
+
+        float rightAlignedCenterX = (dialogueWidth * 0.5f) - choiceRightInset - (choiceWidth * 0.5f);
+        float currentY = 0f;
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            RectTransform buttonRect = buttons[i] != null ? buttons[i].transform as RectTransform : null;
+            RectTransform wrapperRect = buttonRect != null ? buttonRect.parent as RectTransform : null;
+            if (buttonRect == null || wrapperRect == null)
+            {
+                continue;
+            }
+
+            bool visible = buttons[i].gameObject.activeSelf && heights[i] > 0f;
+            wrapperRect.gameObject.SetActive(visible);
+            if (!visible)
+            {
+                continue;
+            }
+
+            wrapperRect.anchorMin = new Vector2(0.5f, 1f);
+            wrapperRect.anchorMax = new Vector2(0.5f, 1f);
+            wrapperRect.pivot = new Vector2(0.5f, 1f);
+            wrapperRect.sizeDelta = new Vector2(dialogueWidth, heights[i]);
+            wrapperRect.anchoredPosition = new Vector2(0f, -currentY);
+
+            buttonRect.anchorMin = new Vector2(0.5f, 0.5f);
+            buttonRect.anchorMax = new Vector2(0.5f, 0.5f);
+            buttonRect.pivot = new Vector2(0.5f, 0.5f);
+            buttonRect.sizeDelta = new Vector2(choiceWidth, heights[i]);
+            buttonRect.anchoredPosition = new Vector2(rightAlignedCenterX, 0f);
+
+            ConfigureChoiceText(labels[i], choiceHorizontalPadding, choiceVerticalPadding);
+            currentY += heights[i] + choiceFixedSpacing;
+        }
+    }
+
+    private float[] GetChoiceHeights(float choiceWidth, Button[] buttons, TMP_Text[] labels)
+    {
+        float[] heights = new float[buttons.Length];
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            if (buttons[i] == null || labels[i] == null || !buttons[i].gameObject.activeSelf)
+            {
+                continue;
+            }
+
+            float labelWidth = Mathf.Max(1f, choiceWidth - (choiceHorizontalPadding * 2f) - 90f);
+            float textHeight = GetPreferredTextHeight(labels[i], labels[i].text, labelWidth);
+            heights[i] = Mathf.Max(minChoiceHeight, textHeight + (choiceVerticalPadding * 2f));
+        }
+
+        return heights;
+    }
+
+    private float GetStackedChoiceHeight(float[] heights)
+    {
+        float totalHeight = 0f;
+        for (int i = 0; i < heights.Length; i++)
+        {
+            if (heights[i] <= 0f)
+            {
+                continue;
+            }
+
+            if (totalHeight > 0f)
+            {
+                totalHeight += choiceFixedSpacing;
+            }
+
+            totalHeight += heights[i];
+        }
+
+        return totalHeight;
+    }
+
+    private static void ConfigureChoiceText(TMP_Text label, float horizontalPadding, float verticalPadding)
+    {
+        if (label == null)
+        {
+            return;
+        }
+
+        RectTransform labelRect = label.rectTransform;
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(horizontalPadding, verticalPadding);
+        labelRect.offsetMax = new Vector2(-Mathf.Max(horizontalPadding, 90f), -verticalPadding);
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.overflowMode = TextOverflowModes.Truncate;
     }
 
     private void UpdateStatsUI()
@@ -2781,7 +3237,6 @@ public partial class ScriptReader : MonoBehaviour
         if (_responsiveStoryLayout != null)
         {
             _responsiveStoryLayout.Apply();
-            return;
         }
 
         if (!stickNameBoxToDialogueTextBox || nameBoxRoot == null)
@@ -2816,14 +3271,24 @@ public partial class ScriptReader : MonoBehaviour
             return;
         }
 
-        // Stable local calculation: align NameBox to the DialogueBox top edge.
-        float textTopLocalY = textRect.anchoredPosition.y + (textRect.rect.height * (1f - textRect.pivot.y));
+        Vector3[] textCorners = new Vector3[4];
+        textRect.GetWorldCorners(textCorners);
+        Vector3 textTopCenterWorld = (textCorners[1] + textCorners[2]) * 0.5f;
+        Vector3 textTopLeftLocal = parentRect.InverseTransformPoint(textCorners[1]);
+        Vector3 textTopRightLocal = parentRect.InverseTransformPoint(textCorners[2]);
+        Vector3 textTopCenterLocal = parentRect.InverseTransformPoint(textTopCenterWorld);
         float nameCenterOffsetFromPivot = nameRect.rect.height * (0.5f - nameRect.pivot.y);
-        float desiredAnchoredY = textTopLocalY - nameCenterOffsetFromPivot;
+        float desiredPivotLocalY = textTopCenterLocal.y - nameCenterOffsetFromPivot;
+        bool alignRight = alignNameBoxWithCharacterSide && ShouldAlignNameBoxRight(textTopCenterWorld);
+        float desiredPivotLocalX = alignRight
+            ? textTopRightLocal.x - (nameRect.rect.width * (1f - nameRect.pivot.x))
+            : textTopLeftLocal.x + (nameRect.rect.width * nameRect.pivot.x);
         Vector2 anchored = nameRect.anchoredPosition;
+        Vector2 desiredAnchored = AnchoredPositionFromLocalPivot(parentRect, nameRect, new Vector2(desiredPivotLocalX, desiredPivotLocalY));
+        float desiredAnchoredY = desiredAnchored.y;
         float desiredAnchoredX = keepNameBoxXPosition
             ? anchored.x
-            : textRect.anchoredPosition.x;
+            : desiredAnchored.x;
 
         if (Mathf.Abs(anchored.y - desiredAnchoredY) <= 0.01f &&
             Mathf.Abs(anchored.x - desiredAnchoredX) <= 0.01f)
@@ -2832,6 +3297,38 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         nameRect.anchoredPosition = new Vector2(desiredAnchoredX, desiredAnchoredY);
+    }
+
+    private bool ShouldAlignNameBoxRight(Vector3 dialogueCenterWorld)
+    {
+        RectTransform characterRect = null;
+        if (character != null && character.gameObject.activeInHierarchy)
+        {
+            characterRect = character.rectTransform;
+        }
+        else if (characterVideoImage != null && characterVideoImage.gameObject.activeInHierarchy)
+        {
+            characterRect = characterVideoImage.rectTransform;
+        }
+
+        if (characterRect == null)
+        {
+            return !_useMirroredCharacterSide;
+        }
+
+        Vector3[] corners = new Vector3[4];
+        characterRect.GetWorldCorners(corners);
+        Vector3 characterCenter = (corners[0] + corners[2]) * 0.5f;
+        return characterCenter.x >= dialogueCenterWorld.x;
+    }
+
+    private static Vector2 AnchoredPositionFromLocalPivot(RectTransform parentRect, RectTransform rect, Vector2 localPivotPosition)
+    {
+        Rect parentLocalRect = parentRect.rect;
+        Vector2 anchorReference = new Vector2(
+            parentLocalRect.xMin + (parentLocalRect.width * rect.anchorMin.x),
+            parentLocalRect.yMin + (parentLocalRect.height * rect.anchorMin.y));
+        return localPivotPosition - anchorReference;
     }
 
     private void OnApplicationQuit()
