@@ -12,14 +12,14 @@ public class ResponsiveStoryUILayout : MonoBehaviour
     [SerializeField] private int tabletFallbackMinShortSidePixels = 1200;
 
     [Header("Character")]
-    [SerializeField, Range(0.1f, 1f)] private float phoneCharacterMaxWidth = 0.56f;
+    [SerializeField, Range(0.1f, 1f)] private float phoneCharacterMaxWidth = 0.9f;
     [SerializeField, Range(0.1f, 1f)] private float phoneCharacterMaxHeight = 0.9f;
-    [SerializeField, Range(0.1f, 1f)] private float tabletCharacterMaxWidth = 0.48f;
-    [SerializeField, Range(0.1f, 1f)] private float tabletCharacterMaxHeight = 0.88f;
+    [SerializeField, Range(0.1f, 1f)] private float tabletCharacterMaxWidth = 0.9f;
+    [SerializeField, Range(0.1f, 1f)] private float tabletCharacterMaxHeight = 0.9f;
     [SerializeField, Range(0f, 1f)] private float phoneCharacterCenterX = 0.68f;
     [SerializeField, Range(0f, 1f)] private float tabletCharacterCenterX = 0.7f;
-    [SerializeField, Range(0.1f, 1f)] private float landscapeCharacterMaxWidth = 0.36f;
-    [SerializeField, Range(0.1f, 1f)] private float landscapeCharacterMaxHeight = 0.86f;
+    [SerializeField, Range(0.1f, 1f)] private float landscapeCharacterMaxWidth = 0.62f;
+    [SerializeField, Range(0.1f, 1f)] private float landscapeCharacterMaxHeight = 0.9f;
     [SerializeField, Range(0f, 1f)] private float landscapeCharacterCenterX = 0.72f;
     [SerializeField, Range(-0.3f, 0.3f)] private float characterBottomOffset = -0.12f;
 
@@ -49,7 +49,7 @@ public class ResponsiveStoryUILayout : MonoBehaviour
         _lastSafeArea = Screen.safeArea;
         _lastScreenSize = new Vector2Int(Screen.width, Screen.height);
 
-        RectTransform root = ResolveLayoutRoot();
+        RectTransform root = ResolveCanvasRoot();
         if (root == null)
         {
             return;
@@ -89,19 +89,31 @@ public class ResponsiveStoryUILayout : MonoBehaviour
         return _safeAreaRoot != null ? _safeAreaRoot : canvas.transform as RectTransform;
     }
 
+    private RectTransform ResolveCanvasRoot()
+    {
+        Canvas canvas = GetComponentInParent<Canvas>();
+        return canvas != null ? canvas.transform as RectTransform : ResolveLayoutRoot();
+    }
+
     private void ConfigureCharacter(ScriptReader reader, Vector2 area, bool tablet)
     {
         Image character = reader != null ? reader.character : null;
-        if (character == null)
+        RawImage characterVideo = reader != null ? reader.CharacterVideoImage : null;
+        bool useVideo = characterVideo != null && characterVideo.gameObject.activeInHierarchy;
+        bool useSprite = character != null && character.gameObject.activeInHierarchy;
+        if (!useVideo && !useSprite)
         {
             return;
         }
 
-        RectTransform rect = character.rectTransform;
+        RectTransform rect = useVideo ? characterVideo.rectTransform : character.rectTransform;
         rect.anchorMin = new Vector2(0.5f, 0f);
         rect.anchorMax = new Vector2(0.5f, 0f);
         rect.pivot = new Vector2(0.5f, 0f);
-        character.preserveAspect = true;
+        if (character != null)
+        {
+            character.preserveAspect = true;
+        }
         rect.SetAsFirstSibling();
 
         bool landscape = area.x > area.y;
@@ -120,10 +132,13 @@ public class ResponsiveStoryUILayout : MonoBehaviour
         }
 
         float maxWidth = area.x * maxWidthRatio;
-        float maxHeight = area.y * maxHeightRatio;
+        float targetHeight = area.y * maxHeightRatio * GetCharacterHeightScale(reader.CurrentCharacterName);
+        float maxHeight = targetHeight;
         float bottom = area.y * characterBottomOffset;
         float centerX = area.x * (centerRatio - 0.5f);
-        Vector2 size = FitImageSize(character.sprite, maxWidth, maxHeight);
+        Vector2 size = useVideo
+            ? FitRawImageSize(characterVideo, maxWidth, maxHeight)
+            : FitImageSize(character.sprite, maxWidth, maxHeight);
         float halfWidth = size.x * 0.5f;
         centerX = Mathf.Clamp(centerX, (-area.x * 0.5f) + halfWidth, (area.x * 0.5f) - halfWidth);
         rect.sizeDelta = size;
@@ -140,16 +155,39 @@ public class ResponsiveStoryUILayout : MonoBehaviour
         }
 
         float aspect = sprite.rect.width / sprite.rect.height;
-        float width = maxWidth;
-        float height = width / aspect;
+        return FitAspectSize(aspect, maxWidth, maxHeight);
+    }
 
-        if (height > maxHeight)
+    private static Vector2 FitRawImageSize(RawImage image, float maxWidth, float maxHeight)
+    {
+        Texture texture = image != null ? image.texture : null;
+        if (texture == null || texture.height <= 0)
         {
-            height = maxHeight;
-            width = height * aspect;
+            return new Vector2(maxWidth, maxHeight);
+        }
+
+        float aspect = texture.width / (float)texture.height;
+        return FitAspectSize(aspect, maxWidth, maxHeight);
+    }
+
+    private static Vector2 FitAspectSize(float aspect, float maxWidth, float maxHeight)
+    {
+        aspect = Mathf.Max(0.01f, aspect);
+        float height = maxHeight;
+        float width = height * aspect;
+
+        if (width > maxWidth)
+        {
+            width = maxWidth;
+            height = width / aspect;
         }
 
         return new Vector2(width, height);
+    }
+
+    private static float GetCharacterHeightScale(string characterName)
+    {
+        return 1f;
     }
 
     private bool IsTabletScreen()

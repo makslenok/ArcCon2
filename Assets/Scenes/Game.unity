@@ -2960,7 +2960,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: -10.8077, y: -84.74623}
+  m_AnchoredPosition: {x: -10.8077, y: -276.74622}
   m_SizeDelta: {x: 854.9413, y: 268.6827}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &796860289
@@ -4594,7 +4594,7 @@ MonoBehaviour:
   alignNameBoxWithCharacterSide: 1
   alignNameBoxWithCharacterSide: 1
   dialogueScreenWidthRatio: 0.9
-  choiceDialogueWidthRatio: 0.9
+  choiceDialogueWidthRatio: 0.7
   dialogueHorizontalPadding: 52
   dialogueVerticalPadding: 40
   choiceHorizontalPadding: 34
@@ -4604,7 +4604,7 @@ MonoBehaviour:
   choiceTopGap: 18
   dialogueBottomOffset: 56
   minDialogueHeight: 190
-  minChoiceHeight: 114.8
+  minChoiceHeight: 143.5
   dialogueResizeDuration: 0.18
   alternateCharacterSide: 1
   flipCharacterOnMirroredSide: 1

@@ -103,7 +103,7 @@ public class PhoneInterfaceController : MonoBehaviour
     {
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
-        ShowHome();
+        OpenCameraScanApp();
     }
 
     private void OnRectTransformDimensionsChange()

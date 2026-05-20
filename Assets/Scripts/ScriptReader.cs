@@ -72,7 +72,7 @@ public partial class ScriptReader : MonoBehaviour
 
     [Header("Responsive Dialogue Layout")]
     [SerializeField, Range(0.2f, 1f)] private float dialogueScreenWidthRatio = 0.9f;
-    [SerializeField, Range(0.2f, 1f)] private float choiceDialogueWidthRatio = 0.9f;
+    [SerializeField, Range(0.2f, 1f)] private float choiceDialogueWidthRatio = 0.7f;
     [SerializeField] private float dialogueTextLeftInset = 144f;
     [SerializeField] private float dialogueTextRightInset = 144f;
     [SerializeField] private float dialogueTextTopInset = 52f;
@@ -83,7 +83,7 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private float choiceFixedSpacing = 18f;
     [SerializeField] private float choiceTopGap = 18f;
     [SerializeField] private float minDialogueHeight = 190f;
-    [SerializeField] private float minChoiceHeight = 114.8f;
+    [SerializeField] private float minChoiceHeight = 143.5f;
     [SerializeField] private float dialogueResizeDuration = 0.18f;
 
     [Header("Character Presentation")]
@@ -196,6 +196,8 @@ public partial class ScriptReader : MonoBehaviour
 
     public bool UseMirroredCharacterSide => _useMirroredCharacterSide;
     public bool FlipCharacterOnMirroredSide => flipCharacterOnMirroredSide;
+    public string CurrentCharacterName => _currentCharacterName;
+    public RawImage CharacterVideoImage => characterVideoImage;
 
     private void Awake()
     {
@@ -358,7 +360,7 @@ public partial class ScriptReader : MonoBehaviour
     {
         Vector2 pointerPosition = GetPointerScreenPosition();
 
-        if (IsPointerOverButton(pauseOpenButton, pointerPosition) ||
+        if ((!_isPaused && IsPointerOverButton(pauseOpenButton, pointerPosition)) ||
             IsPointerOverButton(openPhoneButton, pointerPosition))
         {
             return true;
@@ -1312,7 +1314,7 @@ public partial class ScriptReader : MonoBehaviour
 
         if (statsText != null)
         {
-            statsText.gameObject.SetActive(visible ? _statsWasActiveBeforeIntro : false);
+            statsText.gameObject.SetActive(visible && _isPaused);
         }
     }
 
@@ -2722,6 +2724,7 @@ public partial class ScriptReader : MonoBehaviour
         sb.AppendLine($"{GameLocalization.T("Агрессия")}: {_aggression}");
         sb.Append($"{GameLocalization.T("Благосклонность звёзд")}: {_starFavor}");
         statsText.text = sb.ToString();
+        statsText.gameObject.SetActive(_isPaused);
     }
 
     public void OpenPauseMenu()
@@ -2732,6 +2735,7 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         _isPaused = true;
+        SetPauseButtonInteractable(false);
 
         if (setTimeScaleOnPause)
         {
@@ -2769,6 +2773,8 @@ public partial class ScriptReader : MonoBehaviour
             pauseMenuRoot.GetComponent<ResponsivePauseMenuLayout>()?.Apply();
         }
 
+        UpdateStatsUI();
+
         if (saveLoadMenuRoot != null)
         {
             saveLoadMenuRoot.SetActive(false);
@@ -2785,6 +2791,7 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         _isPaused = false;
+        SetPauseButtonInteractable(true);
 
         if (setTimeScaleOnPause)
         {
@@ -2822,6 +2829,7 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         _saveLoadMenuMode = SaveLoadMenuMode.None;
+        UpdateStatsUI();
     }
 
     public void TogglePauseMenu()
@@ -2841,6 +2849,14 @@ public partial class ScriptReader : MonoBehaviour
         if (setTimeScaleOnPause)
         {
             Time.timeScale = 1f;
+        }
+    }
+
+    private void SetPauseButtonInteractable(bool interactable)
+    {
+        if (pauseOpenButton != null)
+        {
+            pauseOpenButton.interactable = interactable;
         }
     }
 
