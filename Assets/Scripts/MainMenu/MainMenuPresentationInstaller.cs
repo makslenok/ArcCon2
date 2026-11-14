@@ -6,13 +6,14 @@ using UnityEngine.UI;
 /// </summary>
 public static class MainMenuPresentationInstaller
 {
-    public static void Install(Canvas canvas, ResponsiveSettingsMenuLayout settings)
+    public static void Install(Canvas canvas, RectTransform safeAreaRoot)
     {
-        if (canvas == null || settings == null || canvas.gameObject.scene.name != SceneNames.MainMenu) return;
+        if (canvas == null || safeAreaRoot == null || canvas.gameObject.scene.name != SceneNames.MainMenu) return;
         CinematicMainMenu existing = canvas.GetComponentInChildren<CinematicMainMenu>(true);
         if (existing != null)
         {
-            existing.ApplyLayout();
+            existing.transform.SetAsLastSibling();
+            existing.RefreshSaveState();
             return;
         }
 
@@ -20,6 +21,10 @@ public static class MainMenuPresentationInstaller
         LoadGame load = canvas.GetComponentInChildren<LoadGame>(true);
         Exit exit = canvas.GetComponentInChildren<Exit>(true);
         if (start == null || load == null || exit == null) return;
+
+        ResponsiveSettingsMenuLayout settings = safeAreaRoot.GetComponent<ResponsiveSettingsMenuLayout>();
+        if (settings == null) settings = safeAreaRoot.gameObject.AddComponent<ResponsiveSettingsMenuLayout>();
+        settings.InitializeMainMenu();
 
         foreach (MainMenuLocalizedButtonSprites localizer in Object.FindObjectsByType<MainMenuLocalizedButtonSprites>(
                      FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -32,6 +37,7 @@ public static class MainMenuPresentationInstaller
         {
             if (node.name != "Start" && node.name != "Load" && node.name != "Setting" &&
                 node.name != "Exit" && node.name != "Background" && node.name != "BLACKSUKA") continue;
+            foreach (Animator animator in node.GetComponentsInChildren<Animator>(true)) animator.enabled = false;
             foreach (Graphic graphic in node.GetComponentsInChildren<Graphic>(true)) graphic.enabled = false;
             foreach (Selectable selectable in node.GetComponentsInChildren<Selectable>(true)) selectable.enabled = false;
         }

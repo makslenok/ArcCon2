@@ -13,11 +13,12 @@ public static class MobileAutoLayoutBootstrapper
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Initialize()
     {
-        ConfigureCurrentSceneCanvases();
-        SceneManager.sceneLoaded += (_, _) => ConfigureCurrentSceneCanvases();
+        SceneManager.sceneLoaded -= ConfigureSceneCanvases;
+        SceneManager.sceneLoaded += ConfigureSceneCanvases;
+        ConfigureSceneCanvases(SceneManager.GetActiveScene(), LoadSceneMode.Single);
     }
 
-    private static void ConfigureCurrentSceneCanvases()
+    private static void ConfigureSceneCanvases(Scene scene, LoadSceneMode mode)
     {
         GameLocalization.ApplyToScene();
 
@@ -27,7 +28,7 @@ public static class MobileAutoLayoutBootstrapper
 
         foreach (CanvasScaler scaler in scalers)
         {
-            if (scaler == null)
+            if (scaler == null || scaler.gameObject.scene != scene)
             {
                 continue;
             }
@@ -128,23 +129,9 @@ public static class MobileAutoLayoutBootstrapper
             responsiveLayout.Apply();
         }
 
-        if (HasSettingsButton(safeAreaRoot) && HasMainMenuButtons(safeAreaRoot))
+        if (canvas.gameObject.scene.name == SceneNames.MainMenu)
         {
-            CinematicMainMenu presentation = canvasRect.GetComponentInChildren<CinematicMainMenu>(true);
-            if (presentation != null)
-            {
-                presentation.ApplyLayout();
-                return;
-            }
-
-            ResponsiveSettingsMenuLayout settingsLayout = safeAreaRoot.GetComponent<ResponsiveSettingsMenuLayout>();
-            if (settingsLayout == null)
-            {
-                settingsLayout = safeAreaRoot.gameObject.AddComponent<ResponsiveSettingsMenuLayout>();
-            }
-
-            settingsLayout.InitializeMainMenu();
-            MainMenuPresentationInstaller.Install(canvas, settingsLayout);
+            MainMenuPresentationInstaller.Install(canvas, safeAreaRoot);
         }
 
         GameLocalization.ApplyToScene();
@@ -340,49 +327,5 @@ public static class MobileAutoLayoutBootstrapper
     private static bool IsHidenTaroScene()
     {
         return SceneManager.GetActiveScene().name == SceneNames.HidenTaro;
-    }
-
-    private static bool HasSettingsButton(RectTransform root)
-    {
-        return FindDescendant(root, "Setting") != null ||
-               FindDescendant(root, "Settings") != null ||
-               FindDescendant(root, "Setings") != null;
-    }
-
-    private static bool HasMainMenuButtons(RectTransform root)
-    {
-        return FindDescendant(root, "Start") != null &&
-               FindDescendant(root, "Load") != null &&
-               FindDescendant(root, "Exit") != null;
-    }
-
-    private static RectTransform FindDescendant(RectTransform root, string name)
-    {
-        if (root == null)
-        {
-            return null;
-        }
-
-        for (int i = 0; i < root.childCount; i++)
-        {
-            RectTransform child = root.GetChild(i) as RectTransform;
-            if (child == null)
-            {
-                continue;
-            }
-
-            if (child.name == name)
-            {
-                return child;
-            }
-
-            RectTransform nested = FindDescendant(child, name);
-            if (nested != null)
-            {
-                return nested;
-            }
-        }
-
-        return null;
     }
 }

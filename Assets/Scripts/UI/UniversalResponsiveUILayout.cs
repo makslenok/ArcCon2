@@ -371,7 +371,8 @@ public class UniversalResponsiveUILayout : MonoBehaviour
 
     private void NormalizeFullScreenContainer(RectTransform rect, Vector2 rootSize)
     {
-        if (rootSize.x <= 1f || rootSize.y <= 1f)
+        // Text can stretch within a panel while keeping its own padding.
+        if (rootSize.x <= 1f || rootSize.y <= 1f || rect.GetComponent<TMP_Text>() != null)
         {
             return;
         }

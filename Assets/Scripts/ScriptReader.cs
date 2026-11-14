@@ -2026,7 +2026,7 @@ public partial class ScriptReader : MonoBehaviour
         {
             RectTransform choices = choicePanel != null ? choicePanel.transform as RectTransform : null;
             float choiceHeight = _isShowingChoices && choices != null ? choices.sizeDelta.y + choiceTopGap : 0f;
-            float centerRatio = _useUpperDialoguePosition ? 0.75f : area.x > area.y ? 0.42f : 0.51f;
+            float centerRatio = _useUpperDialoguePosition ? 0.75f : area.x > area.y ? 0.37f : 0.46f;
             float halfHeight = targetDialogueHeight * 0.5f;
             float minCenter = 36f * unit + choiceHeight + halfHeight;
             float maxCenter = area.y - 36f * unit - halfHeight;
