@@ -28,7 +28,7 @@ public static class MobileAutoLayoutBootstrapper
 
         foreach (CanvasScaler scaler in scalers)
         {
-            if (scaler == null || scaler.gameObject.scene != scene)
+            if (scaler == null || scaler.gameObject.scene != scene || scene.name == SceneNames.HidenTaro)
             {
                 continue;
             }
@@ -50,33 +50,9 @@ public static class MobileAutoLayoutBootstrapper
             Canvas canvas = scaler.GetComponent<Canvas>();
             if (canvas != null && canvas.renderMode != RenderMode.WorldSpace)
             {
-                if (IsHidenTaroScene())
-                {
-                    ConfigureHidenTaroCanvas(canvas);
-                }
-                else
-                {
-                    EnsureSafeAreaRoot(canvas);
-                }
+                EnsureSafeAreaRoot(canvas);
             }
         }
-    }
-
-    private static void ConfigureHidenTaroCanvas(Canvas canvas)
-    {
-        RectTransform canvasRect = canvas.transform as RectTransform;
-        if (canvasRect == null)
-        {
-            return;
-        }
-
-        HidenTaroResponsiveLayout layout = canvasRect.GetComponent<HidenTaroResponsiveLayout>();
-        if (layout == null)
-        {
-            layout = canvasRect.gameObject.AddComponent<HidenTaroResponsiveLayout>();
-        }
-
-        layout.Apply();
     }
 
     private static void EnsureSafeAreaRoot(Canvas canvas)
@@ -93,42 +69,24 @@ public static class MobileAutoLayoutBootstrapper
             safeAreaRoot = CreateSafeAreaRoot(canvasRect);
         }
 
-        bool isHidenTaro = IsHidenTaroScene();
         SafeAreaFitter safeAreaFitter = safeAreaRoot.GetComponent<SafeAreaFitter>();
-        if (isHidenTaro)
+        if (safeAreaFitter == null)
         {
-            if (safeAreaFitter != null)
-            {
-                safeAreaFitter.enabled = false;
-            }
-
-            StretchToParent(safeAreaRoot);
-        }
-        else
-        {
-            if (safeAreaFitter == null)
-            {
-                safeAreaFitter = safeAreaRoot.gameObject.AddComponent<SafeAreaFitter>();
-            }
-
-            safeAreaFitter.enabled = true;
-            safeAreaFitter.Apply();
+            safeAreaFitter = safeAreaRoot.gameObject.AddComponent<SafeAreaFitter>();
         }
 
+        safeAreaFitter.enabled = true;
+        safeAreaFitter.Apply();
         ConfigureFullBleedChildren(canvasRect);
         MoveSafeAreaChildren(canvasRect, safeAreaRoot);
 
-        if (!isHidenTaro)
+        UniversalResponsiveUILayout responsiveLayout = safeAreaRoot.GetComponent<UniversalResponsiveUILayout>();
+        if (responsiveLayout == null)
         {
-            UniversalResponsiveUILayout responsiveLayout = safeAreaRoot.GetComponent<UniversalResponsiveUILayout>();
-            if (responsiveLayout == null)
-            {
-                responsiveLayout = safeAreaRoot.gameObject.AddComponent<UniversalResponsiveUILayout>();
-            }
-
-            responsiveLayout.Apply();
+            responsiveLayout = safeAreaRoot.gameObject.AddComponent<UniversalResponsiveUILayout>();
         }
 
+        responsiveLayout.Apply();
         if (canvas.gameObject.scene.name == SceneNames.MainMenu)
         {
             MainMenuPresentationInstaller.Install(canvas, safeAreaRoot);
@@ -226,11 +184,6 @@ public static class MobileAutoLayoutBootstrapper
 
     private static bool ShouldRemainFullBleed(Transform child)
     {
-        if (IsHidenTaroScene())
-        {
-            return false;
-        }
-
         if (child.GetComponent("FullBleedUI") != null)
         {
             return true;
@@ -324,8 +277,4 @@ public static class MobileAutoLayoutBootstrapper
         return false;
     }
 
-    private static bool IsHidenTaroScene()
-    {
-        return SceneManager.GetActiveScene().name == SceneNames.HidenTaro;
-    }
 }
