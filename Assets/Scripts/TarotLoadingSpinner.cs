@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Анимирует экран загрузки с вращением карт Таро и опциональным музыкальным сопровождением.
+/// </summary>
 public class TarotLoadingSpinner : MonoBehaviour
 {
     [Header("UI")]
@@ -21,7 +24,6 @@ public class TarotLoadingSpinner : MonoBehaviour
     [SerializeField] private AudioSource musicSource;
     [SerializeField] private AudioClip musicClip;
     [SerializeField] private bool loopMusic = true;
-    [SerializeField] private float musicVolume = 0.8f;
 
     [Header("State")]
     [SerializeField] private bool startOnAwake;
@@ -138,7 +140,8 @@ public class TarotLoadingSpinner : MonoBehaviour
 
         musicSource.clip = musicClip;
         musicSource.loop = loopMusic;
-        musicSource.volume = Mathf.Clamp01(musicVolume);
+        ResponsiveSettingsMenuLayout.RegisterMusicSource(musicSource);
+        musicSource.volume = Mathf.Clamp01(ResponsiveSettingsMenuLayout.GetMusicVolume());
         musicSource.Play();
     }
 }

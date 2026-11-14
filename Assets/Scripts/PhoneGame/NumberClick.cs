@@ -2,6 +2,9 @@ using UnityEngine;
 using UnityEngine.UI;
 using System.Collections;
 
+/// <summary>
+/// Передает нажатую цифру старому экранному менеджеру и проигрывает визуальный эффект кнопки.
+/// </summary>
 public class NumberClick : MonoBehaviour
 {
     public GameObject ScreenManager;
@@ -75,7 +78,7 @@ public class NumberClick : MonoBehaviour
 
     private void PlayPressEffect()
     {
-        if (_graphic == null && _spriteRenderer == null)
+        if (!isActiveAndEnabled || !gameObject.activeInHierarchy || (_graphic == null && _spriteRenderer == null))
         {
             return;
         }

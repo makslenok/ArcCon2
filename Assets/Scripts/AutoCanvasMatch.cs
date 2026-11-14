@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.UI;
 
+/// <summary>
+/// Подбирает параметры CanvasScaler под ориентацию экрана для старых сцен.
+/// </summary>
 [RequireComponent(typeof(CanvasScaler))]
 public class AutoCanvasMatch : MonoBehaviour
 {

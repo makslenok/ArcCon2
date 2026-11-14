@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.SceneManagement;
 
+/// <summary>
+/// Старый контроллер ввода телефонного кода с экранами успеха, ошибки и подсказки.
+/// </summary>
 public class ScreenManager : MonoBehaviour
 {
     [Header("Экраны")]
@@ -16,6 +18,7 @@ public class ScreenManager : MonoBehaviour
     [Header("Настройки")]
     public string correctCode = "555555";
     public int attemptsBeforeHint = 3; // Количество попыток до появления подсказки
+    [SerializeField] private string fallbackReturnScene = SceneNames.Game;
     
     private string enteredCode = "";
     private int wrongAttempts = 0; // Счетчик неправильных попыток
@@ -186,8 +189,8 @@ public class ScreenManager : MonoBehaviour
         // Скрываем весь экран ввода кода
         HideCodeInput();
         
-        // Переход на сцену 1
-        SceneManager.LoadScene(1);
+        string sceneName = GameSaveSystem.GetSavedSceneName(fallbackReturnScene);
+        SceneTransitionFader.LoadScene(sceneName);
     }
 
     private void OnErrorImageClick()

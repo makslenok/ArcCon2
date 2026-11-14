@@ -20,6 +20,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/CalculatorMiniGame.unity
     guid: 9724b490bb901d949b1bdc033c896bfe
+  - enabled: 1
+    path: Assets/Scenes/HidenTaro.unity
+    guid: 079ccd07b50fa734a9db8ae5d1ff80b1
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_UseUCBPForAssetBundles: 0

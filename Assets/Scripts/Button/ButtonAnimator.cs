@@ -1,6 +1,10 @@
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
+
+/// <summary>
+/// Запускает анимацию Animator при клике по UI-кнопке.
+/// </summary>
 public class ButtonAnimator : MonoBehaviour, IPointerClickHandler
 {
     [SerializeField] private Animator _animator;
