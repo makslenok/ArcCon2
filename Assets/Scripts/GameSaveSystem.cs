@@ -13,6 +13,8 @@ public static class GameSaveSystem
     public const string SaveStoryStateKey = "save_story_state_json";
     public const string SaveSceneNameKey = "save_scene_name";
     public const string SaveCharacterKey = "save_character_name";
+    public const string SaveDisplayedCharacterKey = "save_displayed_character_name";
+    public const string SaveCharacterDimmedKey = "save_character_dimmed";
     public const string SaveBackgroundKey = "save_background_name";
     public const string SaveDialogueTextKey = "save_dialogue_text";
     public const string MiniGameLaunchBackgroundKey = "minigame_launch_background";
@@ -20,6 +22,14 @@ public static class GameSaveSystem
     public const string PhoneReturnLabelKey = "phone_return_label";
     public const string LoadFromSaveFlagKey = "load_from_save";
     public const string ContinueLabelKey = "ContinueLabel";
+    public const string StorySuspendedKey = "story_suspended";
+    public const string DialogueHistoryKey = "dialogue_history";
+    public const string ObjectiveKey = "investigation_objective";
+
+    private static readonly string[] ClueIds =
+    {
+        "journal_clue_1", "strange_phone", "alice_link", "missing_father", "ivan_help", "tower_warning"
+    };
 
     public const string EmpathyKey = "stat_empathy";
     public const string RationalityKey = "stat_rationality";
@@ -73,6 +83,13 @@ public static class GameSaveSystem
         }
 
         return DefaultSlot;
+    }
+
+    public static int FindEmptySlot()
+    {
+        for (int slot = 1; slot <= SaveSlotCount; slot++)
+            if (!HasSave(slot)) return slot;
+        return 0;
     }
 
     public static void SaveStoryState(string storyStateJson, string sceneName, int? slot = null)
@@ -151,6 +168,46 @@ public static class GameSaveSystem
         PlayerPrefs.Save();
     }
 
+    /// <summary>
+    /// Возвращает мини-игру к стабильному снимку Ink, сохраняя переменные истории.
+    /// </summary>
+    public static bool PrepareStoryReturn(bool useContinueLabel = false)
+    {
+        if (GetScopedInt(StorySuspendedKey) != 1 || !HasSave())
+        {
+            return false;
+        }
+
+        if (!useContinueLabel)
+        {
+            SetContinueLabel(null);
+        }
+
+        SetScopedInt(StorySuspendedKey, 0, saveImmediately: false);
+        MarkLoadFromSave();
+        return true;
+    }
+
+    /// <summary>
+    /// Копирует текущие улики и прогресс при сохранении прохождения в другой слот.
+    /// </summary>
+    public static void CopyProgress(int sourceSlot, int targetSlot)
+    {
+        if (sourceSlot == targetSlot) return;
+        string[] intKeys = { CalculatorMiniGameSolvedKey, CalculatorMiniGameRewardGivenKey, StorySuspendedKey, SaveCharacterDimmedKey };
+        foreach (string key in intKeys)
+            SetScopedInt(key, GetScopedInt(key, slot: sourceSlot), targetSlot, false);
+        string[] stringKeys = { DialogueHistoryKey, ObjectiveKey, MiniGameLaunchBackgroundKey, SaveDisplayedCharacterKey };
+        foreach (string key in stringKeys)
+            SetScopedString(key, GetScopedString(key, slot: sourceSlot), targetSlot, false);
+        foreach (string id in ClueIds)
+        {
+            SetScopedInt("journal_unlocked_" + id, GetScopedInt("journal_unlocked_" + id, slot: sourceSlot), targetSlot, false);
+            SetScopedString("journal_entry_" + id, GetScopedString("journal_entry_" + id, slot: sourceSlot), targetSlot, false);
+        }
+        Flush();
+    }
+
     public static int GetScopedInt(string key, int fallback = 0, int? slot = null)
     {
         return PlayerPrefs.GetInt(GetSlotKey(key, slot), fallback);
@@ -196,10 +253,13 @@ public static class GameSaveSystem
         starFavor = PlayerPrefs.GetInt(GetSlotKey(StarFavorKey, slot), fallbackStarFavor);
     }
 
-    public static void SaveVisualState(string characterName, string backgroundName, int? slot = null)
+    public static void SaveVisualState(string characterName, string backgroundName, int? slot = null,
+        string displayedCharacterName = null, bool characterDimmed = false)
     {
         PlayerPrefs.SetString(GetSlotKey(SaveCharacterKey, slot), string.IsNullOrWhiteSpace(characterName) ? "None" : characterName);
         PlayerPrefs.SetString(GetSlotKey(SaveBackgroundKey, slot), backgroundName ?? string.Empty);
+        PlayerPrefs.SetString(GetSlotKey(SaveDisplayedCharacterKey, slot), displayedCharacterName ?? characterName ?? "None");
+        PlayerPrefs.SetInt(GetSlotKey(SaveCharacterDimmedKey, slot), characterDimmed ? 1 : 0);
         PlayerPrefs.Save();
     }
 
@@ -207,6 +267,13 @@ public static class GameSaveSystem
     {
         characterName = PlayerPrefs.GetString(GetSlotKey(SaveCharacterKey, slot), "None");
         backgroundName = PlayerPrefs.GetString(GetSlotKey(SaveBackgroundKey, slot), string.Empty);
+    }
+
+    public static void LoadCharacterPresentation(out string displayedCharacterName, out bool dimmed, int? slot = null)
+    {
+        string legacyCharacter = GetScopedString(SaveCharacterKey, "None", slot);
+        displayedCharacterName = GetScopedString(SaveDisplayedCharacterKey, legacyCharacter, slot);
+        dimmed = GetScopedInt(SaveCharacterDimmedKey, slot: slot) == 1;
     }
 
     public static void SavePhoneState(bool buttonVisible, string returnLabel, int? slot = null)
@@ -239,26 +306,27 @@ public static class GameSaveSystem
 
     public static void ResetForNewGame(bool clearSavedGame = true)
     {
+        int slot = GetActiveSaveSlot();
         PlayerPrefs.DeleteKey(ContinueLabelKey);
         PlayerPrefs.DeleteKey(LoadFromSaveFlagKey);
-        PlayerPrefs.SetInt(ActiveSaveSlotKey, DefaultSlot);
 
         PlayerPrefs.DeleteKey(EmpathyKey);
         PlayerPrefs.DeleteKey(RationalityKey);
         PlayerPrefs.DeleteKey(AggressionKey);
         PlayerPrefs.DeleteKey(StarFavorKey);
-        DeleteScopedStats(DefaultSlot);
+        DeleteScopedStats(slot);
 
         // Reset bonus mini-game and first clue progress for a clean new run.
         PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
         PlayerPrefs.DeleteKey(CalculatorMiniGameRewardGivenKey);
         PlayerPrefs.DeleteKey(JournalClue1UnlockedKey);
         PlayerPrefs.DeleteKey(JournalClue1EntryKey);
-        DeleteScopedCalculatorProgress(DefaultSlot);
+        DeleteScopedCalculatorProgress(slot);
+        DeleteScopedInvestigationProgress(slot);
 
         if (clearSavedGame)
         {
-            DeleteSavedGame();
+            DeleteSavedSlot(slot);
         }
 
         PlayerPrefs.Save();
@@ -268,17 +336,7 @@ public static class GameSaveSystem
     {
         for (int slot = 1; slot <= SaveSlotCount; slot++)
         {
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveExistsKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveStoryStateKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveSceneNameKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveCharacterKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveBackgroundKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(SaveDialogueTextKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(MiniGameLaunchBackgroundKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(PhoneButtonVisibleKey, slot));
-            PlayerPrefs.DeleteKey(GetSlotKey(PhoneReturnLabelKey, slot));
-            DeleteScopedStats(slot);
-            DeleteScopedCalculatorProgress(slot);
+            DeleteSavedSlot(slot);
         }
 
         PlayerPrefs.DeleteKey(CalculatorMiniGameSolvedKey);
@@ -286,6 +344,17 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(JournalClue1UnlockedKey);
         PlayerPrefs.DeleteKey(JournalClue1EntryKey);
         PlayerPrefs.DeleteKey(ActiveSaveSlotKey);
+        PlayerPrefs.Save();
+    }
+
+    public static void DeleteSavedSlot(int slot)
+    {
+        string[] keys = { SaveExistsKey, SaveStoryStateKey, SaveSceneNameKey, SaveCharacterKey, SaveDisplayedCharacterKey, SaveCharacterDimmedKey,
+            SaveBackgroundKey, SaveDialogueTextKey, MiniGameLaunchBackgroundKey, PhoneButtonVisibleKey, PhoneReturnLabelKey };
+        foreach (string key in keys) PlayerPrefs.DeleteKey(GetSlotKey(key, slot));
+        DeleteScopedStats(slot);
+        DeleteScopedCalculatorProgress(slot);
+        DeleteScopedInvestigationProgress(slot);
         PlayerPrefs.Save();
     }
 
@@ -303,6 +372,18 @@ public static class GameSaveSystem
         PlayerPrefs.DeleteKey(GetSlotKey(CalculatorMiniGameRewardGivenKey, slot));
         PlayerPrefs.DeleteKey(GetSlotKey(JournalClue1UnlockedKey, slot));
         PlayerPrefs.DeleteKey(GetSlotKey(JournalClue1EntryKey, slot));
+    }
+
+    private static void DeleteScopedInvestigationProgress(int slot)
+    {
+        PlayerPrefs.DeleteKey(GetSlotKey(StorySuspendedKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(DialogueHistoryKey, slot));
+        PlayerPrefs.DeleteKey(GetSlotKey(ObjectiveKey, slot));
+        foreach (string id in ClueIds)
+        {
+            PlayerPrefs.DeleteKey(GetSlotKey("journal_unlocked_" + id, slot));
+            PlayerPrefs.DeleteKey(GetSlotKey("journal_entry_" + id, slot));
+        }
     }
 
     public static string GetScopedKey(string baseKey, int? slot = null)

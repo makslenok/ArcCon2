@@ -44,6 +44,11 @@ public sealed class MainMenuLocalizedButtonSprites : MonoBehaviour
         GameObject[] roots = scene.GetRootGameObjects();
         for (int i = 0; i < roots.Length; i++)
         {
+            if (roots[i].GetComponentInChildren<CinematicMainMenu>(true) != null) return;
+        }
+
+        for (int i = 0; i < roots.Length; i++)
+        {
             MainMenuLocalizedButtonSprites existing = roots[i].GetComponentInChildren<MainMenuLocalizedButtonSprites>(true);
             if (existing != null)
             {

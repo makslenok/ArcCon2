@@ -1,7 +1,6 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Text;
 using System.Text.RegularExpressions;
 using Ink.Runtime;
 using TMPro;
@@ -47,20 +46,13 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private bool showStartupLoadingScreen = true;
     [SerializeField] private float startupLoadingHoldDuration = 0.8f;
 
-    [Header("Main Menu Intro Sequence")]
+    [Header("Animated Chapter Intro")]
     [SerializeField] private bool useMainMenuIntroSequence = true;
     [SerializeField] private GameObject introVideoRoot;
     [SerializeField] private GameObject introSecondTapOverlay;
-    [SerializeField] private float introShowDelay = 0.1f;
     [SerializeField] private float introExitFadeOutDuration = 0.22f;
     [SerializeField] private bool hideGameplayUiDuringIntro = true;
     [SerializeField] private bool forceBlackCameraBackdropDuringIntro = true;
-    private const string IntroSecondTapQuoteText = "Это была душа, страдающая именно этой двойственностью: скептицизма и глубокого, ничем непоколебимого верования в некоторые свои убеждения и надежды.";
-    private const string IntroSecondTapQuoteAuthor = "Ф. М. Достоевский";
-    private Sprite _introSecondTapOriginalSprite;
-    private Color _introSecondTapOriginalColor;
-    private bool _introSecondTapOriginalCaptured;
-    private TMP_Text _introSecondTapLocalizedText;
 
     [Header("Dialogue UI Split")]
     [SerializeField] private GameObject dialogueTextBoxRoot;
@@ -90,6 +82,7 @@ public partial class ScriptReader : MonoBehaviour
     [SerializeField] private bool alternateCharacterSide = true;
     [SerializeField] private bool flipCharacterOnMirroredSide = true;
     [SerializeField] private float characterFadeDuration = 0.22f;
+    [SerializeField, Range(0.2f, 0.9f)] private float inactiveCharacterBrightness = 0.56f;
 
     public Button choiceButton1;
     public Button choiceButton2;
@@ -139,18 +132,12 @@ public partial class ScriptReader : MonoBehaviour
     private Coroutine _delayedStoryUiCoroutine;
     private ResponsiveStoryUILayout _responsiveStoryLayout;
     private bool _useUpperDialoguePositionForNextLine;
-    private bool _isDialoguePositionOverridden;
-    private Vector2 _savedDialogueAnchorMin;
-    private Vector2 _savedDialogueAnchorMax;
-    private Vector2 _savedDialoguePivot;
-    private Vector2 _savedDialogueAnchoredPosition;
+    private bool _useUpperDialoguePosition;
     private bool _isPaused;
     private bool _isBackgroundTransitionRunning;
     private bool _isWaitingForTransitionUi;
     private float _backgroundTransitionStartedRealtime;
     private bool _isIntroSequenceRunning;
-    private bool _introAwaitingFirstTap;
-    private bool _introAwaitingSecondTap;
     private bool _backgroundWasActiveBeforeIntro;
     private bool _backgroundVideoWasActiveBeforeIntro;
     private bool _characterWasActiveBeforeIntro;
@@ -159,14 +146,13 @@ public partial class ScriptReader : MonoBehaviour
     private bool _choicePanelWasActiveBeforeIntro;
     private bool _phoneButtonWasActiveBeforeIntro;
     private bool _pauseButtonWasActiveBeforeIntro;
-    private bool _statsWasActiveBeforeIntro;
     private bool _dialogueTextBoxWasActive;
     private bool _nameBoxWasActive;
     private bool _choicePanelWasActive;
     private bool _phoneButtonWasActive;
+    private bool _pauseButtonWasActive;
     private bool _inkHadRuntimeError;
     private bool _useMirroredCharacterSide;
-    private int _visibleCharacterAppearCount;
     private Coroutine _characterFadeCoroutine;
     private SaveLoadMenuMode _saveLoadMenuMode = SaveLoadMenuMode.None;
     private Vector2Int _lastDialogueScreenSize;
@@ -201,10 +187,7 @@ public partial class ScriptReader : MonoBehaviour
 
     private void Awake()
     {
-        if (!ShouldRunStartupIntro())
-        {
-            DestroyIntroVideoAfterShow();
-        }
+        DestroyLegacyIntroObjects();
 
         if (forceBlackCameraBackdropDuringIntro)
         {
@@ -244,7 +227,9 @@ public partial class ScriptReader : MonoBehaviour
         SetupPauseMenu();
         SetupSaveLoadMenu();
         InitializeDialogueRoots();
+        ApplyStoryVisualStyle();
         SetupResponsiveStoryLayout();
+        SetupReadingTools();
 
         LoadStats();
         HideAllChoices();
@@ -278,11 +263,6 @@ public partial class ScriptReader : MonoBehaviour
         return StoryRuntimeFlags.IsForceStartupFadeRequested();
     }
 
-    private bool ShouldRunStartupIntro()
-    {
-        return ShouldRunStartupIntro(StoryRuntimeFlags.IsForceStartupFadeRequested());
-    }
-
     private bool ShouldRunStartupIntro(bool forceStartupFade)
     {
         return forceStartupFade &&
@@ -293,20 +273,22 @@ public partial class ScriptReader : MonoBehaviour
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
+        DisposeReadingTools();
+        DisposeAnimatedIntro();
+        DisposeCharacterPresentation();
     }
 
     private void Update()
     {
         RefreshBackgroundTransitionGuard();
+        UpdateReadingTools();
 
         if (_isIntroSequenceRunning)
         {
-            LayoutIntroToSafeArea();
-            TryAdvanceIntroByTap();
             return;
         }
 
-        if (_isPaused)
+        if (_isPaused || IsReadingOverlayOpen || _isLeavingStory || _readingOverlayClosedFrame == Time.frameCount)
         {
             return;
         }
@@ -315,6 +297,7 @@ public partial class ScriptReader : MonoBehaviour
 
         if (continueInput)
         {
+            ResetAutoAdvanceDelay();
             if (_isTyping)
             {
                 SkipTyping();
@@ -340,6 +323,7 @@ public partial class ScriptReader : MonoBehaviour
                 MakeChoice(2);
             }
         }
+        TryAutoAdvance();
     }
 
     private void LateUpdate()
@@ -353,12 +337,14 @@ public partial class ScriptReader : MonoBehaviour
         if (screenSize != _lastDialogueScreenSize)
         {
             RefreshDialogueWindowSize(dialogueBox != null ? dialogueBox.text : null, true);
+            if (saveLoadMenuRoot != null && saveLoadMenuRoot.activeInHierarchy) ConfigureSaveLoadMenuLayout();
         }
     }
 
     private bool IsPointerOverUI()
     {
         Vector2 pointerPosition = GetPointerScreenPosition();
+        if (IsReadingOverlayBlockingInput()) return true;
 
         if ((!_isPaused && IsPointerOverButton(pauseOpenButton, pointerPosition)) ||
             IsPointerOverButton(openPhoneButton, pointerPosition))
@@ -541,19 +527,35 @@ public partial class ScriptReader : MonoBehaviour
         _StoryScript.BindExternalFunction<string, int>("AddStat", AddStatFromInk);
         _StoryScript.BindExternalFunction<string, int>("SetStat", SetStatFromInk);
         _StoryScript.BindExternalFunction<string>("GetStat", GetStatFromInk);
+        _StoryScript.BindExternalFunction<string>("GetProgress", id => GameSaveSystem.GetScopedInt("journal_unlocked_" + id));
+        _StoryScript.BindExternalFunction<string>("DiscoverClue", InvestigationJournal.DiscoverClue);
+        _StoryScript.BindExternalFunction<string>("SetObjective", InvestigationJournal.SetObjective);
 
         if (TryLoadFromSave())
         {
             RestorePhoneButtonState();
             RestoreVisualStateFromSave();
+            if (GameSaveSystem.TryConsumeContinueLabel(out string returnLabel))
+            {
+                _StoryScript.ChoosePathString(NormalizeContinueLabel(returnLabel));
+                DisplayNextLine();
+                return;
+            }
+            bool hasSavedDialogue = RestoreDialogueTextFromSave();
             if (_StoryScript.currentChoices.Count > 0)
             {
                 ShowChoices();
             }
-            else if (!RestoreDialogueTextFromSave())
+            else if (!hasSavedDialogue)
             {
                 DisplayNextLine();
             }
+            return;
+        }
+
+        if (_inkHadRuntimeError)
+        {
+            FinishStorySafely();
             return;
         }
 
@@ -612,121 +614,6 @@ public partial class ScriptReader : MonoBehaviour
         RefreshDialogueWindowSize();
     }
 
-    public void ChangeCharacter(string charName)
-    {
-        _currentCharacterName = string.IsNullOrEmpty(charName) ? "None" : charName;
-        SaveVisualState();
-
-        if (charName == "None" || charName == "NoneHero" || charName == "Hidden")
-        {
-            StopCharacterFade();
-            StopCharacterVideo();
-            character.gameObject.SetActive(false);
-            if (characterVideoImage != null)
-            {
-                characterVideoImage.gameObject.SetActive(false);
-            }
-            nameTag.text = string.Empty;
-            UpdateNameBoxVisibility(false);
-            return;
-        }
-
-        _useMirroredCharacterSide = alternateCharacterSide && (_visibleCharacterAppearCount % 2 == 1);
-        _visibleCharacterAppearCount++;
-
-        Sprite characterSprite = GameResourceLoader.LoadCharacterSprite(charName);
-        VideoClip characterVideo = LoadCharacterVideoClip(charName);
-
-        if (characterVideo != null && characterVideoPlayer != null && characterVideoImage != null)
-        {
-            character.gameObject.SetActive(false);
-            characterVideoImage.gameObject.SetActive(true);
-            characterVideoImage.texture = null;
-
-            characterVideoPlayer.playOnAwake = false;
-            characterVideoPlayer.isLooping = loopCharacterVideo;
-            characterVideoPlayer.renderMode = VideoRenderMode.APIOnly;
-            characterVideoPlayer.audioOutputMode = muteCharacterVideo ? VideoAudioOutputMode.None : VideoAudioOutputMode.Direct;
-            characterVideoPlayer.clip = characterVideo;
-            characterVideoPlayer.Prepare();
-            StartCoroutine(ApplyPreparedCharacterVideoCoroutine());
-        }
-        else
-        {
-            StopCharacterVideo();
-            character.gameObject.SetActive(true);
-            character.sprite = characterSprite;
-        }
-
-        _responsiveStoryLayout?.Apply();
-        nameTag.text = GameLocalization.CharacterName(charName);
-        UpdateNameBoxVisibility(true);
-        PlayCharacterAppearEffect();
-    }
-
-    private void PlayCharacterAppearEffect()
-    {
-        StopCharacterFade();
-
-        if (character == null || characterFadeDuration <= 0f)
-        {
-            SetCharacterPresentationAlpha(1f);
-            return;
-        }
-
-        SetCharacterPresentationAlpha(0f);
-        _characterFadeCoroutine = StartCoroutine(CharacterFadeCoroutine());
-    }
-
-    private IEnumerator CharacterFadeCoroutine()
-    {
-        float elapsed = 0f;
-        while (elapsed < characterFadeDuration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            float t = Mathf.Clamp01(elapsed / characterFadeDuration);
-            SetCharacterPresentationAlpha(Mathf.SmoothStep(0f, 1f, t));
-            yield return null;
-        }
-
-        SetCharacterPresentationAlpha(1f);
-        _characterFadeCoroutine = null;
-    }
-
-    private void StopCharacterFade()
-    {
-        if (_characterFadeCoroutine == null)
-        {
-            return;
-        }
-
-        StopCoroutine(_characterFadeCoroutine);
-        _characterFadeCoroutine = null;
-    }
-
-    private void SetCharacterPresentationAlpha(float alpha)
-    {
-        if (character != null)
-        {
-            Color color = character.color;
-            color.a = alpha;
-            character.color = color;
-        }
-
-        if (characterVideoImage != null)
-        {
-            Color videoColor = characterVideoImage.color;
-            videoColor.a = alpha;
-            characterVideoImage.color = videoColor;
-        }
-
-        CanvasGroup nameGroup = EnsureNameBoxCanvasGroup();
-        if (nameGroup != null)
-        {
-            nameGroup.alpha = alpha;
-        }
-    }
-
     private CanvasGroup EnsureNameBoxCanvasGroup()
     {
         if (nameBoxRoot == null)
@@ -745,15 +632,20 @@ public partial class ScriptReader : MonoBehaviour
 
     public void ChangeBackground(string backgroundName)
     {
-        _currentBackgroundName = backgroundName ?? string.Empty;
-        SaveVisualState();
-
         Sprite nextBackgroundSprite = GameResourceLoader.LoadBackgroundSprite(backgroundName);
         VideoClip nextBackgroundVideo = LoadBackgroundVideoClip(backgroundName);
         if (nextBackgroundSprite == null && nextBackgroundVideo == null)
         {
             return;
         }
+
+        string nextBackgroundName = backgroundName?.Trim() ?? string.Empty;
+        if (_currentBackgroundName != nextBackgroundName)
+        {
+            ClearCharacterPresentation();
+        }
+        _currentBackgroundName = nextBackgroundName;
+        SaveVisualState();
 
         if (!useBackgroundFadeTransition)
         {
@@ -898,360 +790,6 @@ public partial class ScriptReader : MonoBehaviour
         SetBackgroundTransitionRunning(false);
     }
 
-    private IEnumerator MainMenuIntroSequenceCoroutine(float startupHold)
-    {
-        SetBackgroundTransitionRunning(true);
-        _isIntroSequenceRunning = true;
-        _introAwaitingFirstTap = false;
-        _introAwaitingSecondTap = false;
-        StoryRuntimeFlags.MarkChapterIntroShown();
-        SetGameplayUiVisibleForIntro(false);
-
-        if (introVideoRoot != null)
-        {
-            VideoPlayer introVideoPlayer = introVideoRoot.GetComponent<VideoPlayer>();
-            if (introVideoPlayer != null && introVideoPlayer.isPlaying)
-            {
-                introVideoPlayer.Stop();
-            }
-
-            introVideoRoot.SetActive(false);
-        }
-
-        if (introSecondTapOverlay != null)
-        {
-            introSecondTapOverlay.SetActive(false);
-        }
-
-        float hold = Mathf.Max(0f, startupHold);
-        if (hold > 0f)
-        {
-            yield return new WaitForSecondsRealtime(hold);
-        }
-
-        if (introVideoRoot != null)
-        {
-            introVideoRoot.SetActive(true);
-            LayoutIntroToSafeArea();
-            GameLocalization.ApplyToScene();
-            yield return null;
-            LayoutIntroToSafeArea();
-        }
-
-        // Reveal the video by fading from black after it is already visible behind the overlay.
-        yield return FadeOverlayTo(0f, Mathf.Max(0f, backgroundFadeInDuration));
-
-        if (introShowDelay > 0f)
-        {
-            yield return new WaitForSecondsRealtime(introShowDelay);
-        }
-
-        _introAwaitingFirstTap = true;
-        SetBackgroundTransitionRunning(false);
-    }
-
-    private void TryAdvanceIntroByTap()
-    {
-        if (!IsContinuePressedThisFrame())
-        {
-            return;
-        }
-
-        if (_introAwaitingFirstTap)
-        {
-            _introAwaitingFirstTap = false;
-            _introAwaitingSecondTap = true;
-            if (introSecondTapOverlay != null)
-            {
-                introSecondTapOverlay.SetActive(true);
-                LayoutIntroToSafeArea();
-                GameLocalization.ApplyToScene();
-                ApplyIntroSecondTapLocalization();
-            }
-            return;
-        }
-
-        if (_introAwaitingSecondTap)
-        {
-            _introAwaitingSecondTap = false;
-            StartCoroutine(FinishIntroAndStartGameCoroutine());
-        }
-    }
-
-    private void ApplyIntroSecondTapLocalization()
-    {
-        if (introSecondTapOverlay == null)
-        {
-            return;
-        }
-
-        Image quoteImage = introSecondTapOverlay.GetComponent<Image>();
-        if (quoteImage != null && !_introSecondTapOriginalCaptured)
-        {
-            _introSecondTapOriginalSprite = quoteImage.sprite;
-            _introSecondTapOriginalColor = quoteImage.color;
-            _introSecondTapOriginalCaptured = true;
-        }
-
-        bool useBakedRussianSprite = GameLocalization.CurrentLanguage == GameLocalization.Russian;
-        if (quoteImage != null)
-        {
-            quoteImage.sprite = useBakedRussianSprite ? _introSecondTapOriginalSprite : null;
-            quoteImage.color = useBakedRussianSprite ? _introSecondTapOriginalColor : new Color(0.09f, 0.09f, 0.1f, 1f);
-        }
-
-        TMP_Text localizedText = EnsureIntroSecondTapLocalizedText();
-        if (localizedText == null)
-        {
-            return;
-        }
-
-        localizedText.gameObject.SetActive(!useBakedRussianSprite);
-        localizedText.text = $"{GameLocalization.T(IntroSecondTapQuoteText)}\n\n{GameLocalization.T(IntroSecondTapQuoteAuthor)}";
-    }
-
-    private TMP_Text EnsureIntroSecondTapLocalizedText()
-    {
-        if (_introSecondTapLocalizedText != null)
-        {
-            return _introSecondTapLocalizedText;
-        }
-
-        if (introSecondTapOverlay == null)
-        {
-            return null;
-        }
-
-        GameObject textObject = new GameObject("LocalizedQuoteText", typeof(RectTransform));
-        RectTransform textRect = textObject.GetComponent<RectTransform>();
-        textRect.SetParent(introSecondTapOverlay.transform, false);
-        textRect.anchorMin = new Vector2(0.08f, 0.14f);
-        textRect.anchorMax = new Vector2(0.92f, 0.78f);
-        textRect.offsetMin = Vector2.zero;
-        textRect.offsetMax = Vector2.zero;
-        textRect.localScale = Vector3.one;
-
-        _introSecondTapLocalizedText = textObject.AddComponent<TextMeshProUGUI>();
-        _introSecondTapLocalizedText.alignment = TextAlignmentOptions.Center;
-        _introSecondTapLocalizedText.enableAutoSizing = true;
-        _introSecondTapLocalizedText.fontSizeMin = 24f;
-        _introSecondTapLocalizedText.fontSizeMax = 62f;
-        _introSecondTapLocalizedText.color = Color.white;
-        _introSecondTapLocalizedText.raycastTarget = false;
-        if (dialogueBox != null)
-        {
-            _introSecondTapLocalizedText.font = dialogueBox.font;
-            _introSecondTapLocalizedText.fontSharedMaterial = dialogueBox.fontSharedMaterial;
-        }
-
-        return _introSecondTapLocalizedText;
-    }
-
-    private IEnumerator FinishIntroAndStartGameCoroutine()
-    {
-        SetBackgroundTransitionRunning(true);
-
-        yield return FadeOverlayTo(1f, GetEffectiveFadeDuration(introExitFadeOutDuration, 0.2f));
-
-        if (introSecondTapOverlay != null)
-        {
-            introSecondTapOverlay.SetActive(false);
-        }
-
-        DestroyIntroVideoAfterShow();
-
-        // Restore gameplay visuals while still fully black to avoid one-frame flashes.
-        SetGameplayUiVisibleForIntro(true);
-        yield return null;
-
-        yield return FadeOverlayTo(0f, GetEffectiveFadeDuration(backgroundFadeInDuration, 0.22f));
-
-        _isIntroSequenceRunning = false;
-        SetBackgroundTransitionRunning(false);
-    }
-
-    private void DestroyIntroVideoAfterShow()
-    {
-        Texture introTexture = null;
-
-        if (introVideoRoot != null)
-        {
-            RawImage introRawImage = introVideoRoot.GetComponent<RawImage>();
-            if (introRawImage != null)
-            {
-                introTexture = introRawImage.texture;
-                introRawImage.texture = null;
-            }
-
-            VideoPlayer introVideoPlayer = introVideoRoot.GetComponent<VideoPlayer>();
-            if (introVideoPlayer != null)
-            {
-                if (introVideoPlayer.isPlaying)
-                {
-                    introVideoPlayer.Stop();
-                }
-
-                introVideoPlayer.clip = null;
-                introVideoPlayer.targetTexture = null;
-            }
-        }
-
-        if (backgroundVideoImage != null && introTexture != null && backgroundVideoImage.texture == introTexture)
-        {
-            backgroundVideoImage.texture = null;
-            backgroundVideoImage.gameObject.SetActive(false);
-            _backgroundVideoWasActiveBeforeIntro = false;
-        }
-
-        if (introVideoRoot != null)
-        {
-            introVideoRoot.SetActive(false);
-            Destroy(introVideoRoot);
-            introVideoRoot = null;
-            introSecondTapOverlay = null;
-            return;
-        }
-
-        if (introSecondTapOverlay != null)
-        {
-            introSecondTapOverlay.SetActive(false);
-            Destroy(introSecondTapOverlay);
-            introSecondTapOverlay = null;
-        }
-    }
-
-    private void LayoutIntroToSafeArea()
-    {
-        GameObject target = introVideoRoot != null ? introVideoRoot : introSecondTapOverlay;
-        if (target == null)
-        {
-            return;
-        }
-
-        RectTransform rect = target.transform as RectTransform;
-        RectTransform parent = rect != null ? rect.parent as RectTransform : null;
-        Canvas canvas = rect != null ? rect.GetComponentInParent<Canvas>() : null;
-        RectTransform canvasRect = canvas != null ? canvas.transform as RectTransform : null;
-        if (rect == null || parent == null || canvasRect == null)
-        {
-            return;
-        }
-
-        float aspect = GetIntroAspect(target);
-        Vector2 safeSize = GetSafeAreaCanvasSize(canvasRect);
-        if (safeSize.x <= 1f || safeSize.y <= 1f)
-        {
-            safeSize = canvasRect.rect.size;
-        }
-
-        float height = safeSize.y;
-        float width = height * aspect;
-        if (width > safeSize.x)
-        {
-            width = safeSize.x;
-            height = width / aspect;
-        }
-
-        Camera eventCamera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, Screen.safeArea.center, eventCamera, out Vector2 localCenter))
-        {
-            localCenter = Vector2.zero;
-        }
-
-        rect.anchorMin = new Vector2(0.5f, 0.5f);
-        rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = localCenter;
-        rect.sizeDelta = new Vector2(width, height);
-        rect.localScale = Vector3.one;
-        ApplyIntroGraphicAspect(target);
-
-        if (introSecondTapOverlay != null && introSecondTapOverlay != target)
-        {
-            RectTransform overlayRect = introSecondTapOverlay.transform as RectTransform;
-            if (overlayRect != null)
-            {
-                overlayRect.anchorMin = Vector2.zero;
-                overlayRect.anchorMax = Vector2.one;
-                overlayRect.offsetMin = Vector2.zero;
-                overlayRect.offsetMax = Vector2.zero;
-                overlayRect.pivot = new Vector2(0.5f, 0.5f);
-                overlayRect.localScale = Vector3.one;
-            }
-
-            ApplyIntroGraphicAspect(introSecondTapOverlay);
-        }
-    }
-
-    private float GetIntroAspect(GameObject target)
-    {
-        if (introSecondTapOverlay != null)
-        {
-            Image overlayImage = introSecondTapOverlay.GetComponent<Image>();
-            if (overlayImage != null && overlayImage.sprite != null && overlayImage.sprite.rect.height > 0f)
-            {
-                return overlayImage.sprite.rect.width / overlayImage.sprite.rect.height;
-            }
-        }
-
-        VideoPlayer videoPlayer = target != null ? target.GetComponent<VideoPlayer>() : null;
-        if (videoPlayer != null && videoPlayer.clip != null && videoPlayer.clip.height > 0)
-        {
-            return Mathf.Max(0.01f, (float)videoPlayer.clip.width / videoPlayer.clip.height);
-        }
-
-        RawImage rawImage = target != null ? target.GetComponent<RawImage>() : null;
-        if (rawImage != null && rawImage.texture != null && rawImage.texture.height > 0)
-        {
-            return Mathf.Max(0.01f, (float)rawImage.texture.width / rawImage.texture.height);
-        }
-
-        Image image = target != null ? target.GetComponent<Image>() : null;
-        if (image != null && image.sprite != null && image.sprite.rect.height > 0f)
-        {
-            return image.sprite.rect.width / image.sprite.rect.height;
-        }
-
-        RectTransform rect = target != null ? target.transform as RectTransform : null;
-        if (rect != null && rect.rect.height > 0f)
-        {
-            return Mathf.Max(0.01f, rect.rect.width / rect.rect.height);
-        }
-
-        return 826f / 1710f;
-    }
-
-    private static void ApplyIntroGraphicAspect(GameObject target)
-    {
-        if (target == null)
-        {
-            return;
-        }
-
-        Image image = target.GetComponent<Image>();
-        if (image != null)
-        {
-            image.preserveAspect = true;
-        }
-
-        RawImage rawImage = target.GetComponent<RawImage>();
-        if (rawImage != null)
-        {
-            rawImage.uvRect = new Rect(0f, 0f, 1f, 1f);
-        }
-    }
-
-    private static Vector2 GetSafeAreaCanvasSize(RectTransform canvasRect)
-    {
-        int screenWidth = Mathf.Max(1, Screen.width);
-        int screenHeight = Mathf.Max(1, Screen.height);
-        Rect safeArea = Screen.safeArea;
-        Vector2 canvasSize = canvasRect.rect.size;
-        return new Vector2(
-            safeArea.width / screenWidth * canvasSize.x,
-            safeArea.height / screenHeight * canvasSize.y);
-    }
-
     private void SetGameplayUiVisibleForIntro(bool visible)
     {
         if (!hideGameplayUiDuringIntro)
@@ -1269,7 +807,6 @@ public partial class ScriptReader : MonoBehaviour
             _choicePanelWasActiveBeforeIntro = choicePanel != null && choicePanel.activeSelf;
             _phoneButtonWasActiveBeforeIntro = openPhoneButton != null && openPhoneButton.gameObject.activeSelf;
             _pauseButtonWasActiveBeforeIntro = pauseOpenButton != null && pauseOpenButton.gameObject.activeSelf;
-            _statsWasActiveBeforeIntro = statsText != null && statsText.gameObject.activeSelf;
         }
 
         if (background != null)
@@ -1314,7 +851,7 @@ public partial class ScriptReader : MonoBehaviour
 
         if (statsText != null)
         {
-            statsText.gameObject.SetActive(visible && _isPaused);
+            statsText.gameObject.SetActive(false);
         }
     }
 
@@ -1447,13 +984,14 @@ public partial class ScriptReader : MonoBehaviour
 
     private void StopCharacterVideo()
     {
+        if (_characterVideoPrepareCoroutine != null)
+        {
+            StopCoroutine(_characterVideoPrepareCoroutine);
+            _characterVideoPrepareCoroutine = null;
+        }
         if (characterVideoPlayer != null)
         {
-            if (characterVideoPlayer.isPlaying)
-            {
-                characterVideoPlayer.Stop();
-            }
-
+            characterVideoPlayer.Stop();
             characterVideoPlayer.clip = null;
         }
 
@@ -1464,7 +1002,7 @@ public partial class ScriptReader : MonoBehaviour
         }
     }
 
-    private IEnumerator ApplyPreparedCharacterVideoCoroutine()
+    private IEnumerator ApplyPreparedCharacterVideoCoroutine(VideoClip expectedClip)
     {
         if (characterVideoPlayer == null || characterVideoImage == null)
         {
@@ -1473,28 +1011,31 @@ public partial class ScriptReader : MonoBehaviour
 
         float timeout = 1.5f;
         float elapsed = 0f;
-        while (!characterVideoPlayer.isPrepared && elapsed < timeout)
+        while (characterVideoPlayer.clip == expectedClip && !characterVideoPlayer.isPrepared && elapsed < timeout)
         {
             elapsed += Time.unscaledDeltaTime;
             yield return null;
         }
 
-        if (characterVideoPlayer == null || characterVideoImage == null)
+        if (characterVideoPlayer == null || characterVideoImage == null || characterVideoPlayer.clip != expectedClip)
         {
             yield break;
         }
 
         if (characterVideoPlayer.isPrepared)
         {
+            if (character != null) character.gameObject.SetActive(false);
+            characterVideoImage.gameObject.SetActive(true);
             characterVideoImage.texture = characterVideoPlayer.texture;
+            _responsiveStoryLayout?.Apply();
+            characterVideoPlayer.Play();
         }
-
-        characterVideoPlayer.Play();
+        _characterVideoPrepareCoroutine = null;
     }
 
     public void DisplayNextLine()
     {
-        if (_isWaitingForTransitionUi)
+        if (_isIntroSequenceRunning || _isWaitingForTransitionUi || _isPaused || IsReadingOverlayOpen || _isLeavingStory || _readingOverlayClosedFrame == Time.frameCount)
         {
             return;
         }
@@ -1505,12 +1046,12 @@ public partial class ScriptReader : MonoBehaviour
             return;
         }
 
-        RestoreDialogueScenePositionIfNeeded();
-
         if (_isShowingChoices)
         {
             return;
         }
+
+        _useUpperDialoguePosition = false;
 
         if (_StoryScript == null || _inkHadRuntimeError)
         {
@@ -1541,6 +1082,11 @@ public partial class ScriptReader : MonoBehaviour
 
             text = text?.Trim();
             ProcessCurrentTags();
+            if (!string.IsNullOrEmpty(_pendingMiniGameScene))
+            {
+                LaunchPendingMiniGame(text);
+                return;
+            }
 
             if (!string.IsNullOrEmpty(text))
             {
@@ -1567,8 +1113,7 @@ public partial class ScriptReader : MonoBehaviour
     private void FinishStorySafely()
     {
         HideAllChoices();
-        EnsureNormalTimeScale();
-        SceneTransitionFader.LoadScene(SceneNames.MainMenu);
+        ShowChapterEnd();
     }
 
     private void ProcessCurrentTags()
@@ -1593,9 +1138,11 @@ public partial class ScriptReader : MonoBehaviour
             return;
         }
 
+        RememberDialogue(text);
         text = GameLocalization.T(text);
         _currentTypingText = text;
-        ApplyPendingDialoguePositionForNextLine();
+        _useUpperDialoguePosition = _useUpperDialoguePositionForNextLine;
+        _useUpperDialoguePositionForNextLine = false;
         _currentTypingCoroutine = StartCoroutine(TypeTextCoroutine(text));
     }
 
@@ -1608,8 +1155,10 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         dialogueBox.text = _currentTypingText;
+        dialogueBox.maxVisibleCharacters = int.MaxValue;
         RefreshDialogueWindowSize(_currentTypingText);
         _isTyping = false;
+        ResetAutoAdvanceDelay();
     }
 
     private void ShowChoices()
@@ -1661,6 +1210,11 @@ public partial class ScriptReader : MonoBehaviour
 
     private bool ShouldDelayStoryUiForTransition()
     {
+        if (_isIntroSequenceRunning)
+        {
+            return true;
+        }
+
         if (_isBackgroundTransitionRunning)
         {
             return true;
@@ -1697,58 +1251,6 @@ public partial class ScriptReader : MonoBehaviour
         _isWaitingForTransitionUi = false;
         _delayedStoryUiCoroutine = null;
         showAction?.Invoke();
-    }
-
-    private void ApplyPendingDialoguePositionForNextLine()
-    {
-        if (!_useUpperDialoguePositionForNextLine)
-        {
-            return;
-        }
-
-        _useUpperDialoguePositionForNextLine = false;
-        RectTransform dialogueRect = GetDialogueRect();
-        RectTransform parentRect = dialogueRect != null ? dialogueRect.parent as RectTransform : null;
-        if (dialogueRect == null || parentRect == null)
-        {
-            return;
-        }
-
-        if (!_isDialoguePositionOverridden)
-        {
-            _savedDialogueAnchorMin = dialogueRect.anchorMin;
-            _savedDialogueAnchorMax = dialogueRect.anchorMax;
-            _savedDialoguePivot = dialogueRect.pivot;
-            _savedDialogueAnchoredPosition = dialogueRect.anchoredPosition;
-        }
-
-        _isDialoguePositionOverridden = true;
-        dialogueRect.anchorMin = new Vector2(0.5f, 0.5f);
-        dialogueRect.anchorMax = new Vector2(0.5f, 0.5f);
-        dialogueRect.pivot = new Vector2(0.5f, 0.5f);
-        dialogueRect.anchoredPosition = new Vector2(0f, parentRect.rect.height * 0.25f);
-    }
-
-    private void RestoreDialogueScenePositionIfNeeded()
-    {
-        if (!_isDialoguePositionOverridden)
-        {
-            return;
-        }
-
-        RectTransform dialogueRect = GetDialogueRect();
-        if (dialogueRect == null)
-        {
-            _isDialoguePositionOverridden = false;
-            return;
-        }
-
-        dialogueRect.anchorMin = _savedDialogueAnchorMin;
-        dialogueRect.anchorMax = _savedDialogueAnchorMax;
-        dialogueRect.pivot = _savedDialoguePivot;
-        dialogueRect.anchoredPosition = _savedDialogueAnchoredPosition;
-        _isDialoguePositionOverridden = false;
-        RefreshDialogueWindowSize(dialogueBox != null ? dialogueBox.text : null, true);
     }
 
     private void HideGameplayUiForPause()
@@ -1801,7 +1303,7 @@ public partial class ScriptReader : MonoBehaviour
 
     private void MakeChoice(int choiceIndex)
     {
-        if (!_isShowingChoices)
+        if (_isIntroSequenceRunning || !_isShowingChoices || _isPaused || IsReadingOverlayOpen || _isLeavingStory || _readingOverlayClosedFrame == Time.frameCount)
         {
             return;
         }
@@ -1815,13 +1317,11 @@ public partial class ScriptReader : MonoBehaviour
         if (IsOpenPhoneChoice(choiceText))
         {
             HideAllChoices();
-            dialogueBox.text = string.Empty;
-            RefreshDialogueWindowSize(string.Empty);
             OpenPhoneScreenFromButton();
             return;
         }
 
-        ApplyChoiceEffectsFromText(choiceText);
+        RememberDialogue(CleanChoiceText(choiceText), true);
         _StoryScript.ChooseChoiceIndex(choiceIndex);
         HideAllChoices();
         dialogueBox.text = string.Empty;
@@ -1838,43 +1338,32 @@ public partial class ScriptReader : MonoBehaviour
     private IEnumerator TypeTextCoroutine(string text)
     {
         _isTyping = true;
-        dialogueBox.text = string.Empty;
-        RefreshDialogueWindowSize(string.Empty, true);
-
-        foreach (char letter in text)
+        dialogueBox.text = text;
+        dialogueBox.maxVisibleCharacters = 0;
+        dialogueBox.ForceMeshUpdate();
+        int characterCount = dialogueBox.textInfo.characterCount;
+        RefreshDialogueWindowSize(text, true);
+        float visible = 0f;
+        while (visible < characterCount)
         {
-            dialogueBox.text += letter;
-            RefreshDialogueWindowSize(dialogueBox.text, true);
-            yield return new WaitForSeconds(0.05f);
+            if (!_isPaused && !IsReadingOverlayOpen)
+            {
+                float speed = ReadingPreferences.CharactersPerSecond;
+                visible = speed <= 0f ? characterCount : visible + Time.unscaledDeltaTime * speed;
+                dialogueBox.maxVisibleCharacters = Mathf.Min(characterCount, Mathf.FloorToInt(visible));
+            }
+            yield return null;
         }
-
+        dialogueBox.maxVisibleCharacters = int.MaxValue;
         _isTyping = false;
         _currentTypingCoroutine = null;
+        ResetAutoAdvanceDelay();
     }
 
     public void StartMiniGameFromDialogue(string sceneName)
     {
-        SaveCurrentGameState();
-        SaveStats();
-        string launchBackground = GetCurrentBackgroundName();
-        if (!string.IsNullOrEmpty(launchBackground))
-        {
-            GameSaveSystem.SetScopedString(GameSaveSystem.MiniGameLaunchBackgroundKey, launchBackground, saveImmediately: false);
-        }
-
-        // Calculator flow returns through a dedicated label to avoid restoring Ink call stack mid-call.
-        if (sceneName.Equals("CalculatorMiniGame", StringComparison.OrdinalIgnoreCase))
-        {
-            GameSaveSystem.SetContinueLabel("scene2_room");
-            GameSaveSystem.ClearLoadFromSaveFlag();
-        }
-        else
-        {
-            GameSaveSystem.SetContinueLabel("after_" + sceneName.ToLowerInvariant());
-        }
-
-        EnsureNormalTimeScale();
-        SceneTransitionFader.LoadScene(sceneName);
+        // Execute the transition after Continue returns, outside Ink's external-function call stack.
+        if (!string.IsNullOrWhiteSpace(sceneName)) _pendingMiniGameScene = sceneName;
     }
 
     private string GetCurrentBackgroundName()
@@ -1909,10 +1398,12 @@ public partial class ScriptReader : MonoBehaviour
 
     public void OpenSaveMenu()
     {
+        if (_isLeavingStory || IsReadingOverlayOpen || _isIntroSequenceRunning || _chapterEnded) return;
         if (!_isPaused)
         {
             OpenPauseMenu();
         }
+        if (!_isPaused) return;
 
         _saveLoadMenuMode = SaveLoadMenuMode.Save;
         if (pauseMenuRoot != null)
@@ -1930,10 +1421,12 @@ public partial class ScriptReader : MonoBehaviour
 
     public void OpenLoadMenu()
     {
+        if (_isLeavingStory || IsReadingOverlayOpen || _isIntroSequenceRunning || _chapterEnded) return;
         if (!_isPaused)
         {
             OpenPauseMenu();
         }
+        if (!_isPaused) return;
 
         _saveLoadMenuMode = SaveLoadMenuMode.Load;
         if (pauseMenuRoot != null)
@@ -1951,6 +1444,8 @@ public partial class ScriptReader : MonoBehaviour
 
     public void CloseSaveLoadMenu()
     {
+        _readingOverlayClosedFrame = Time.frameCount;
+        ResetAutoAdvanceDelay();
         if (saveLoadMenuRoot != null)
         {
             saveLoadMenuRoot.SetActive(false);
@@ -1965,6 +1460,8 @@ public partial class ScriptReader : MonoBehaviour
 
     public void SaveGameAndGoToMainMenu()
     {
+        if (_isLeavingStory) return;
+        _isLeavingStory = true;
         SaveCurrentGameState();
         EnsureNormalTimeScale();
         SceneTransitionFader.LoadScene(SceneNames.MainMenu);
@@ -1972,7 +1469,10 @@ public partial class ScriptReader : MonoBehaviour
 
     public void OpenPhoneScreenFromButton()
     {
+        if (_isLeavingStory || IsReadingOverlayOpen || _isPaused) return;
+        _isLeavingStory = true;
         SaveCurrentGameState();
+        GameSaveSystem.SetScopedInt(GameSaveSystem.StorySuspendedKey, 1);
         SaveStats();
 
         string labelToSave = string.IsNullOrEmpty(_phoneReturnLabel)
@@ -2021,36 +1521,6 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         ModifyStat(parts[1], delta);
-    }
-
-    private void ApplyChoiceEffectsFromText(string choiceText)
-    {
-        if (string.IsNullOrWhiteSpace(choiceText))
-        {
-            return;
-        }
-
-        MatchCollection bracketMatches = Regex.Matches(choiceText, @"\(([^)]*)\)");
-        foreach (Match bracketMatch in bracketMatches)
-        {
-            string[] tokens = bracketMatch.Groups[1].Value.Split(',', ';');
-            foreach (string rawToken in tokens)
-            {
-                Match effectMatch = Regex.Match(rawToken.Trim(), @"^([+-]?\d+)\s+(.+)$");
-                if (!effectMatch.Success)
-                {
-                    continue;
-                }
-
-                if (!int.TryParse(effectMatch.Groups[1].Value, out int delta))
-                {
-                    continue;
-                }
-
-                string statName = effectMatch.Groups[2].Value.Trim();
-                ModifyStat(statName, delta);
-            }
-        }
     }
 
     private void AddStatFromInk(string statName, int delta)
@@ -2269,6 +1739,9 @@ public partial class ScriptReader : MonoBehaviour
 
     private void SetupSaveLoadMenu()
     {
+        // Старый SaveMenu-контейнер может быть выключен в сцене; слоты должны быть независимы от паузы.
+        if (saveLoadMenuRoot != null && pauseMenuRoot != null && pauseMenuRoot.transform.parent != null)
+            saveLoadMenuRoot.transform.SetParent(pauseMenuRoot.transform.parent, false);
         ConfigureOverlayRoot(saveLoadMenuRoot);
 
         if (saveLoadMenuRoot != null)
@@ -2300,6 +1773,88 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         _responsiveStoryLayout.Apply();
+    }
+
+    // Preserve the scene artwork and violet palette; refine spacing and typography only.
+    private void ApplyStoryVisualStyle()
+    {
+        dialogueScreenWidthRatio = 0.9f;
+        choiceDialogueWidthRatio = 1f;
+        dialogueTextLeftInset = dialogueTextRightInset = 44f;
+        dialogueTextTopInset = 48f;
+        dialogueTextBottomInset = 36f;
+        choiceHorizontalPadding = 36f;
+        choiceVerticalPadding = 24f;
+        choiceRightInset = 0f;
+        choiceFixedSpacing = 16f;
+        choiceTopGap = 22f;
+        minDialogueHeight = 180f;
+        minChoiceHeight = 104f;
+
+        Color storyText = new Color32(247, 242, 255, 255);
+        // The choice font is the scene's readable body face; decorative title fonts
+        // lose their Cyrillic strokes at the small sizes used in a name badge.
+        TMP_FontAsset readingFont = choiceText1 != null ? choiceText1.font : null;
+        if (dialogueBox != null)
+        {
+            if (readingFont != null) dialogueBox.font = readingFont;
+            dialogueBox.color = storyText;
+            dialogueBox.fontSize = 36f;
+            dialogueBox.enableAutoSizing = false;
+            dialogueBox.fontStyle = FontStyles.Normal;
+            dialogueBox.alignment = TextAlignmentOptions.TopLeft;
+            dialogueBox.margin = Vector4.zero;
+            dialogueBox.lineSpacing = 8f;
+            if (dialogueBox.font != null) dialogueBox.fontSharedMaterial = dialogueBox.font.material;
+        }
+        if (nameTag != null)
+        {
+            if (readingFont != null) nameTag.font = readingFont;
+            nameTag.color = storyText;
+            nameTag.fontSize = 30f;
+            nameTag.fontStyle = FontStyles.Normal;
+            nameTag.enableAutoSizing = true;
+            nameTag.fontSizeMin = 22f;
+            nameTag.fontSizeMax = 30f;
+            nameTag.alignment = TextAlignmentOptions.Center;
+            nameTag.margin = new Vector4(44f, 22f, 44f, 22f);
+            RectTransform labelRect = nameTag.rectTransform;
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+            labelRect.localScale = Vector3.one;
+            if (nameTag.font != null) nameTag.fontSharedMaterial = nameTag.font.material;
+        }
+        if (nameBoxRoot != null)
+        {
+            RectTransform rect = nameBoxRoot.transform as RectTransform;
+            if (rect != null) rect.sizeDelta = new Vector2(320f, 112f);
+        }
+        Button[] buttons = { choiceButton1, choiceButton2, choiceButton3 };
+        TMP_Text[] labels = { choiceText1, choiceText2, choiceText3 };
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            if (buttons[i] == null) continue;
+            ColorBlock colors = buttons[i].colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color32(232, 221, 255, 255);
+            colors.pressedColor = new Color32(190, 171, 218, 255);
+            colors.selectedColor = colors.highlightedColor;
+            colors.disabledColor = new Color32(126, 116, 145, 255);
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = 0.12f;
+            buttons[i].colors = colors;
+            buttons[i].transition = Selectable.Transition.ColorTint;
+            if (labels[i] == null) continue;
+            labels[i].color = storyText;
+            labels[i].fontSize = 32f;
+            labels[i].enableAutoSizing = false;
+            labels[i].fontStyle = FontStyles.Normal;
+            labels[i].alignment = TextAlignmentOptions.MidlineLeft;
+            labels[i].margin = Vector4.zero;
+            labels[i].lineSpacing = 4f;
+            if (labels[i].font != null) labels[i].fontSharedMaterial = labels[i].font.material;
+        }
     }
 
     private void ConfigureOverlayRoot(GameObject root)
@@ -2425,16 +1980,60 @@ public partial class ScriptReader : MonoBehaviour
             area = new Vector2(Mathf.Max(1f, Screen.width), Mathf.Max(1f, Screen.height));
         }
 
-        float dialogueWidth = Mathf.Max(1f, area.x * dialogueScreenWidthRatio);
+        float unit = Mathf.Clamp((area.x > area.y ? area.y : area.x) / 1080f, 0.75f, 2f);
+        dialogueTextLeftInset = dialogueTextRightInset = 64f * unit;
+        dialogueTextTopInset = 64f * unit;
+        dialogueTextBottomInset = 52f * unit;
+        choiceHorizontalPadding = 44f * unit;
+        choiceVerticalPadding = 30f * unit;
+        choiceFixedSpacing = 16f * unit;
+        choiceTopGap = 20f * unit;
+        minDialogueHeight = 220f * unit;
+        minChoiceHeight = 124f * unit;
+        _originalDialogueFontSize = 42f * unit;
+        if (dialogueBox != null) dialogueBox.fontSize = _originalDialogueFontSize * ReadingPreferences.TextScale;
+        TMP_Text[] choiceLabels = { choiceText1, choiceText2, choiceText3 };
+        for (int i = 0; i < choiceLabels.Length; i++)
+        {
+            if (_originalChoiceFontSizes != null) _originalChoiceFontSizes[i] = 38f * unit;
+            if (choiceLabels[i] != null) choiceLabels[i].fontSize = 38f * unit * ReadingPreferences.TextScale;
+        }
+        if (nameBoxRoot != null)
+        {
+            RectTransform nameRect = nameBoxRoot.transform as RectTransform;
+            if (nameRect != null) nameRect.sizeDelta = new Vector2(320f, 112f) * unit;
+        }
+        if (nameTag != null)
+        {
+            nameTag.fontSizeMin = 24f * unit;
+            nameTag.fontSizeMax = 34f * unit;
+            nameTag.margin = new Vector4(44f, 22f, 44f, 22f) * unit;
+        }
+        float dialogueWidth = Mathf.Max(1f, Mathf.Min(area.x * dialogueScreenWidthRatio, 1160f * unit));
         float textWidth = Mathf.Max(1f, dialogueWidth - dialogueTextLeftInset - dialogueTextRightInset);
         string text = previewText ?? (dialogueBox != null ? dialogueBox.text : string.Empty);
         float preferredTextHeight = GetPreferredTextHeight(dialogueBox, text, textWidth);
         float targetDialogueHeight = Mathf.Max(minDialogueHeight, preferredTextHeight + dialogueTextTopInset + dialogueTextBottomInset);
 
         RemoveRectMask(dialogueRect);
-        ApplyDialogueRect(dialogueRect, dialogueWidth, targetDialogueHeight, immediate);
+        dialogueRect.pivot = new Vector2(0.5f, 0.5f);
+        ApplyDialogueRect(dialogueRect, dialogueWidth, targetDialogueHeight, immediate || _isShowingChoices);
         ApplyDialogueTextRect(dialogueWidth, targetDialogueHeight);
         ApplyChoiceLayout(dialogueWidth);
+
+        RectTransform parent = dialogueRect.parent as RectTransform;
+        if (areaRoot != null && parent != null)
+        {
+            RectTransform choices = choicePanel != null ? choicePanel.transform as RectTransform : null;
+            float choiceHeight = _isShowingChoices && choices != null ? choices.sizeDelta.y + choiceTopGap : 0f;
+            float centerRatio = _useUpperDialoguePosition ? 0.75f : area.x > area.y ? 0.42f : 0.51f;
+            float halfHeight = targetDialogueHeight * 0.5f;
+            float minCenter = 36f * unit + choiceHeight + halfHeight;
+            float maxCenter = area.y - 36f * unit - halfHeight;
+            float centerY = Mathf.Clamp(area.y * centerRatio, minCenter, Mathf.Max(minCenter, maxCenter));
+            Vector3 centerWorld = areaRoot.TransformPoint(new Vector3(areaRoot.rect.center.x, areaRoot.rect.yMin + centerY, 0f));
+            dialogueRect.anchoredPosition = AnchoredPositionFromLocalPivot(parent, dialogueRect, parent.InverseTransformPoint(centerWorld));
+        }
     }
 
     private RectTransform GetDialogueRect()
@@ -2464,7 +2063,7 @@ public partial class ScriptReader : MonoBehaviour
     {
         Vector2 area = areaRoot != null ? areaRoot.rect.size : Vector2.zero;
         Canvas canvas = dialogueRect != null ? dialogueRect.GetComponentInParent<Canvas>() : null;
-        if (canvas != null && canvas.scaleFactor > 0f)
+        if ((area.x <= 0f || area.y <= 0f) && canvas != null && canvas.scaleFactor > 0f)
         {
             float screenWidthInCanvas = Screen.width / canvas.scaleFactor;
             float screenHeightInCanvas = Screen.height / canvas.scaleFactor;
@@ -2666,7 +2265,7 @@ public partial class ScriptReader : MonoBehaviour
                 continue;
             }
 
-            float labelWidth = Mathf.Max(1f, choiceWidth - (choiceHorizontalPadding * 2f) - 90f);
+            float labelWidth = Mathf.Max(1f, choiceWidth - (choiceHorizontalPadding * 2f));
             float textHeight = GetPreferredTextHeight(labels[i], labels[i].text, labelWidth);
             heights[i] = Mathf.Max(minChoiceHeight, textHeight + (choiceVerticalPadding * 2f));
         }
@@ -2706,36 +2305,29 @@ public partial class ScriptReader : MonoBehaviour
         labelRect.anchorMin = Vector2.zero;
         labelRect.anchorMax = Vector2.one;
         labelRect.offsetMin = new Vector2(horizontalPadding, verticalPadding);
-        labelRect.offsetMax = new Vector2(-Mathf.Max(horizontalPadding, 90f), -verticalPadding);
+        labelRect.offsetMax = new Vector2(-horizontalPadding, -verticalPadding);
         label.textWrappingMode = TextWrappingModes.Normal;
         label.overflowMode = TextOverflowModes.Truncate;
     }
 
     private void UpdateStatsUI()
     {
-        if (statsText == null)
-        {
-            return;
-        }
-
-        StringBuilder sb = new StringBuilder();
-        sb.AppendLine($"{GameLocalization.T("Эмпатия")}: {_empathy}");
-        sb.AppendLine($"{GameLocalization.T("Рациональность")}: {_rationality}");
-        sb.AppendLine($"{GameLocalization.T("Агрессия")}: {_aggression}");
-        sb.Append($"{GameLocalization.T("Благосклонность звёзд")}: {_starFavor}");
-        statsText.text = sb.ToString();
-        statsText.gameObject.SetActive(_isPaused);
+        // Сценовая ссылка остаётся для совместимости; показатели отображаются карточками внутри паузы.
+        if (statsText != null) statsText.gameObject.SetActive(false);
+        RefreshReadingLabels();
     }
 
     public void OpenPauseMenu()
     {
-        if (_isPaused)
+        if (_isPaused || _isLeavingStory || _isIntroSequenceRunning || _chapterEnded || IsReadingOverlayOpen)
         {
             return;
         }
 
         _isPaused = true;
+        _pauseButtonWasActive = pauseOpenButton != null && pauseOpenButton.gameObject.activeSelf;
         SetPauseButtonInteractable(false);
+        if (pauseOpenButton != null) pauseOpenButton.gameObject.SetActive(false);
 
         if (setTimeScaleOnPause)
         {
@@ -2771,6 +2363,7 @@ public partial class ScriptReader : MonoBehaviour
         {
             pauseMenuRoot.SetActive(true);
             pauseMenuRoot.GetComponent<ResponsivePauseMenuLayout>()?.Apply();
+            pauseMenuRoot.GetComponent<ResponsiveSettingsMenuLayout>()?.ShowGameTab();
         }
 
         UpdateStatsUI();
@@ -2790,8 +2383,14 @@ public partial class ScriptReader : MonoBehaviour
             return;
         }
 
+        _returnToPauseMenu = false;
+        CloseReadingPanel();
+        InvestigationJournal.Close();
+        _readingOverlayClosedFrame = Time.frameCount;
+        ResetAutoAdvanceDelay();
         _isPaused = false;
         SetPauseButtonInteractable(true);
+        if (pauseOpenButton != null) pauseOpenButton.gameObject.SetActive(_pauseButtonWasActive);
 
         if (setTimeScaleOnPause)
         {
@@ -2862,18 +2461,19 @@ public partial class ScriptReader : MonoBehaviour
 
     private void OnSaveLoadSlotClicked(int slot)
     {
-        if (slot < 1 || slot > GameSaveSystem.SaveSlotCount)
+        if (_isLeavingStory || slot < 1 || slot > GameSaveSystem.SaveSlotCount)
         {
             return;
         }
 
-        GameSaveSystem.SetActiveSaveSlot(slot);
-
         if (_saveLoadMenuMode == SaveLoadMenuMode.Save)
         {
+            SaveReadingHistory();
+            GameSaveSystem.CopyProgress(GameSaveSystem.GetActiveSaveSlot(), slot);
+            GameSaveSystem.SetActiveSaveSlot(slot);
             SaveCurrentGameState();
-            SetSaveLoadHint(GameLocalization.Format("Сохранено в слот {0}.", slot));
             RefreshSaveLoadMenuVisual();
+            SetSaveLoadHint(GameLocalization.Format("Сохранено в слот {0}.", slot));
             return;
         }
 
@@ -2886,6 +2486,9 @@ public partial class ScriptReader : MonoBehaviour
                 return;
             }
 
+            _isLeavingStory = true;
+            GameSaveSystem.SetActiveSaveSlot(slot);
+            GameSaveSystem.SetContinueLabel(null);
             GameSaveSystem.MarkLoadFromSave();
             string sceneName = GameSaveSystem.GetSavedSceneName(SceneNames.Game, slot);
             EnsureNormalTimeScale();
@@ -2940,6 +2543,8 @@ public partial class ScriptReader : MonoBehaviour
 
     private void HandleLanguageChanged()
     {
+        RefreshReadingLabels();
+        ResetAutoAdvanceDelay();
         if (dialogueBox != null)
         {
             _currentTypingText = GameLocalization.T(_currentTypingText);
@@ -2949,6 +2554,7 @@ public partial class ScriptReader : MonoBehaviour
                 _currentTypingCoroutine = null;
                 _isTyping = false;
                 dialogueBox.text = _currentTypingText;
+                dialogueBox.maxVisibleCharacters = int.MaxValue;
             }
             else
             {
@@ -2960,12 +2566,12 @@ public partial class ScriptReader : MonoBehaviour
 
         if (nameTag != null)
         {
-            nameTag.text = GameLocalization.CharacterName(_currentCharacterName);
+            nameTag.text = _currentCharacterName == "None" ? string.Empty : GameLocalization.CharacterName(_currentCharacterName);
         }
 
         UpdateStatsUI();
         RefreshSaveLoadMenuVisual();
-        ApplyIntroSecondTapLocalization();
+        _animatedIntro?.RefreshLocalization();
         if (_isShowingChoices)
         {
             ShowChoices();
@@ -2993,27 +2599,40 @@ public partial class ScriptReader : MonoBehaviour
 
         RectTransform panelRect = FindSaveLoadPanelRect();
         RectTransform layoutParent = rootRect;
-        float panelWidth = Mathf.Min(rootSize.x * 0.92f, Mathf.Clamp(rootSize.x * 0.82f, 300f, 700f));
-        float panelHeight = Mathf.Min(rootSize.y * 0.78f, Mathf.Clamp(rootSize.y * 0.68f, 560f, 980f));
+        float screenUnit = Mathf.Max(0.5f, Mathf.Min(rootSize.x, rootSize.y) / 720f);
+        float panelWidth = Mathf.Min(rootSize.x * 0.94f, 640f * screenUnit);
+        float panelHeight = Mathf.Min(rootSize.y * 0.9f, 780f * screenUnit);
+        float unit = Mathf.Min(screenUnit, panelHeight / 712f);
         float panelCenterY = 0f;
+        Image backdrop = saveLoadMenuRoot.GetComponent<Image>();
+        if (backdrop != null)
+        {
+            backdrop.sprite = null;
+            backdrop.color = new Color(0.025f, 0.018f, 0.05f, 0.65f);
+            backdrop.raycastTarget = true;
+        }
         if (panelRect != null)
         {
             ReparentForSaveLoadLayout(panelRect, rootRect);
             PlaceCenteredRect(panelRect, rootRect, new Vector2(panelWidth, panelHeight), new Vector2(0f, panelCenterY));
+            Image panelImage = panelRect.GetComponent<Image>();
+            panelImage.sprite = ResponsiveSettingsMenuLayout.GetPanelBackgroundSprite();
+            panelImage.type = Image.Type.Sliced;
+            panelImage.color = new Color(0.068f, 0.05f, 0.13f, 0.985f);
             panelRect.SetAsFirstSibling();
         }
 
-        float width = panelWidth * 0.82f;
-        float titleHeight = Mathf.Clamp(panelHeight * 0.062f, 34f, 58f);
-        float closeHeight = Mathf.Clamp(panelHeight * 0.052f, 34f, 52f);
-        float hintHeight = Mathf.Clamp(panelHeight * 0.045f, 28f, 44f);
-        float gap = Mathf.Clamp(panelHeight * 0.018f, 10f, 18f);
-        float topInset = Mathf.Clamp(panelHeight * 0.06f, 34f, 58f);
-        float bottomInset = Mathf.Clamp(panelHeight * 0.055f, 30f, 54f);
+        float width = panelWidth - 40f * screenUnit;
+        float titleHeight = 54f * unit;
+        float closeHeight = 58f * unit;
+        float hintHeight = 56f * unit;
+        float gap = 12f * unit;
+        float topInset = 20f * unit;
+        float bottomInset = 20f * unit;
         float panelTopY = panelCenterY + panelHeight * 0.5f;
         float panelBottomY = panelCenterY - panelHeight * 0.5f;
         float availableSlotsHeight = panelHeight - topInset - titleHeight - hintHeight - closeHeight - bottomInset - gap * 7f;
-        float slotHeight = Mathf.Clamp(availableSlotsHeight / Mathf.Max(1, saveLoadSlotButtons.Length), 42f, 76f);
+        float slotHeight = Mathf.Min(64f * unit, availableSlotsHeight / Mathf.Max(1, saveLoadSlotButtons.Length));
 
         if (saveLoadMenuTitleText != null)
         {
@@ -3022,6 +2641,9 @@ public partial class ScriptReader : MonoBehaviour
             float y = panelTopY - topInset - titleHeight * 0.5f;
             PlaceCenteredRect(titleRect, layoutParent, new Vector2(width, titleHeight), new Vector2(0f, y));
             ConfigureSaveLoadText(saveLoadMenuTitleText, titleHeight, TextAlignmentOptions.Center);
+            saveLoadMenuTitleText.color = new Color(0.94f, 0.77f, 0.46f, 1f);
+            saveLoadMenuTitleText.fontStyle = FontStyles.Bold;
+            saveLoadMenuTitleText.fontSizeMax = 40f * unit * ReadingPreferences.TextScale;
             titleRect.SetAsLastSibling();
         }
 
@@ -3058,6 +2680,8 @@ public partial class ScriptReader : MonoBehaviour
             ReparentForSaveLoadLayout(hintRect, layoutParent);
             PlaceCenteredRect(hintRect, layoutParent, new Vector2(width, hintHeight), new Vector2(0f, hintY));
             ConfigureSaveLoadText(saveLoadMenuHintText, hintHeight, TextAlignmentOptions.Center);
+            saveLoadMenuHintText.color = new Color(0.7f, 0.69f, 0.82f, 1f);
+            saveLoadMenuHintText.textWrappingMode = TextWrappingModes.Normal;
             hintRect.SetAsLastSibling();
         }
 
@@ -3072,6 +2696,7 @@ public partial class ScriptReader : MonoBehaviour
                 float closeY = Mathf.Max(hintY - hintHeight * 0.5f - gap - closeHeight * 0.5f, minCloseY);
                 PlaceCenteredRect(closeRect, layoutParent, new Vector2(width * 0.72f, closeHeight), new Vector2(0f, closeY));
                 ConfigureSaveLoadButton(closeButton);
+                closeButton.GetComponent<Image>().color = new Color(0.30f, 0.16f, 0.44f, 1f);
                 closeRect.SetAsLastSibling();
 
                 TMP_Text closeLabel = closeButton.GetComponentInChildren<TMP_Text>(true);
@@ -3184,6 +2809,9 @@ public partial class ScriptReader : MonoBehaviour
         if (image != null)
         {
             image.preserveAspect = false;
+            image.sprite = ResponsiveSettingsMenuLayout.GetPanelBackgroundSprite();
+            image.type = Image.Type.Sliced;
+            image.color = new Color(0.105f, 0.10f, 0.21f, 1f);
         }
     }
 
@@ -3218,11 +2846,14 @@ public partial class ScriptReader : MonoBehaviour
         }
 
         text.alignment = alignment;
+        TMP_FontAsset menuFont = GameResourceLoader.LoadTmpFont("Fonts & Materials/Comorant/Montserrat-Regular SDF");
+        if (menuFont != null) text.font = menuFont;
+        text.raycastTarget = false;
         text.textWrappingMode = TextWrappingModes.NoWrap;
         text.overflowMode = TextOverflowModes.Ellipsis;
         text.enableAutoSizing = true;
         text.fontSizeMin = Mathf.Clamp(boxHeight * 0.34f, 14f, 28f);
-        text.fontSizeMax = Mathf.Clamp(boxHeight * 0.52f, text.fontSizeMin, 38f);
+        text.fontSizeMax = Mathf.Clamp(boxHeight * 0.52f * ReadingPreferences.TextScale, text.fontSizeMin, 44f * ReadingPreferences.TextScale);
         text.margin = Vector4.zero;
     }
 

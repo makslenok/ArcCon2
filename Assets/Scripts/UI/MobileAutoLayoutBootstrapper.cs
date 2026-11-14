@@ -130,6 +130,13 @@ public static class MobileAutoLayoutBootstrapper
 
         if (HasSettingsButton(safeAreaRoot) && HasMainMenuButtons(safeAreaRoot))
         {
+            CinematicMainMenu presentation = canvasRect.GetComponentInChildren<CinematicMainMenu>(true);
+            if (presentation != null)
+            {
+                presentation.ApplyLayout();
+                return;
+            }
+
             ResponsiveSettingsMenuLayout settingsLayout = safeAreaRoot.GetComponent<ResponsiveSettingsMenuLayout>();
             if (settingsLayout == null)
             {
@@ -137,6 +144,7 @@ public static class MobileAutoLayoutBootstrapper
             }
 
             settingsLayout.InitializeMainMenu();
+            MainMenuPresentationInstaller.Install(canvas, settingsLayout);
         }
 
         GameLocalization.ApplyToScene();

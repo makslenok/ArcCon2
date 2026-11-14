@@ -64,7 +64,6 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private string _enteredCode = string.Empty;
     private bool _isSolved;
     private int _wrongAttempts;
-    private bool _isFailedOut;
     private Coroutine _autoReturnCoroutine;
     private Coroutine _revealCoroutine;
     private Coroutine _bannerCoroutine;
@@ -78,28 +77,94 @@ public class CalculatorClueMiniGame : MonoBehaviour
     private Image _receiptPanelImage;
     private GameObject _outsideCalculatorCloseTarget;
     private AudioClip _calculatorClickClip;
+    private MiniGameAssistUi _assistUi;
+    private Button _hintButton;
+    private Button _continueButton;
+    private int _hintLevel;
+    private string _statusMessage = string.Empty;
+    private bool _returningToStory;
 
     private void Start()
     {
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
 
-        _isSolved = false;
+        ValidateCodeSetup();
+        _isSolved = GameSaveSystem.GetScopedInt(GameSaveSystem.CalculatorMiniGameSolvedKey) == 1;
         CacheInitialLayout();
         PrepareOutsideCalculatorCloseTarget();
         PrepareSolvedBanner();
         PrepareReceiptClickTarget();
         LoadStoryBackground();
+        _assistUi = MiniGameAssistUi.Create(this, sceneHintText != null ? sceneHintText : calculatorDisplayText);
+        if (_assistUi != null)
+        {
+            _hintButton = _assistUi.AddAction(RequestHint);
+            _continueButton = _assistUi.AddAction(ReturnToStory);
+        }
         EnterSceneMode();
+        if (_isSolved)
+        {
+            ShowReceipt();
+        }
+        RefreshAssistance();
     }
 
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
+        _assistUi?.Destroy();
+    }
+
+    private void Update()
+    {
+        if (_returningToStory) return;
+        _assistUi?.RefreshLayout();
+        if (MiniGameAssistUi.IsHintPressed())
+        {
+            RequestHint();
+        }
+        if (calculatorUiRoot == null || !calculatorUiRoot.activeInHierarchy || _isSolved)
+        {
+            return;
+        }
+        int digit = MiniGameAssistUi.ReadDigit();
+        if (digit >= 0)
+        {
+            OnDigitPressed(digit);
+        }
+        if (MiniGameAssistUi.IsBackspacePressed()) OnBackspacePressed();
+        if (MiniGameAssistUi.IsClearPressed()) OnClearPressed();
+        if (MiniGameAssistUi.IsSubmitPressed()) SubmitCode();
+        if (MiniGameAssistUi.IsEscapePressed()) CloseCalculatorUi();
+    }
+
+    private void ValidateCodeSetup()
+    {
+        if (string.IsNullOrWhiteSpace(correctCode) || correctCode.Length > 12)
+        {
+            correctCode = "1508";
+        }
+        foreach (char character in correctCode)
+        {
+            if (character < '0' || character > '9')
+            {
+                correctCode = "1508";
+                break;
+            }
+        }
+        maxCodeLength = correctCode.Length;
     }
 
     public void OnCalculatorClicked()
     {
+        if (_returningToStory) return;
+        if (_isSolved)
+        {
+            SetCalculatorUiVisible(false);
+            ShowReceipt();
+            return;
+        }
         SetCalculatorUiVisible(true);
 
         if (_calculatorUiRect != null)
@@ -114,33 +179,27 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         SetSolvedBannerVisible(false);
 
-        if (_isSolved)
-        {
-            SetText(statusText, "Код уже разгадан. Нажмите на чек, чтобы продолжить.");
-            SetText(calculatorDisplayText, "DONE");
-            return;
-        }
-
-        _enteredCode = string.Empty;
         RefreshCalculatorDisplay();
-        SetText(statusText, "Введите день и месяц основания лавки.");
+        SetStatus(GetHintMessage());
+        RefreshAssistance();
     }
 
     public void CloseCalculatorUi()
     {
         SetCalculatorUiVisible(false);
+        RefreshAssistance();
     }
 
     public void OnDigitPressed(int digit)
     {
         PlayCalculatorClick();
 
-        if (_isSolved || _isFailedOut || _enteredCode.Length >= maxCodeLength)
+        if (_returningToStory || _isSolved || digit < 0 || digit > 9 || _enteredCode.Length >= maxCodeLength)
         {
             return;
         }
 
-        _enteredCode += Mathf.Clamp(digit, 0, 9).ToString();
+        _enteredCode += digit.ToString();
         RefreshCalculatorDisplay();
 
         if (_enteredCode.Length == maxCodeLength)
@@ -153,21 +212,21 @@ public class CalculatorClueMiniGame : MonoBehaviour
     {
         PlayCalculatorClick();
 
-        if (_isSolved || _isFailedOut)
+        if (_isSolved)
         {
             return;
         }
 
         _enteredCode = string.Empty;
         RefreshCalculatorDisplay();
-        SetText(statusText, string.Empty);
+        SetStatus(GetHintMessage());
     }
 
     public void OnBackspacePressed()
     {
         PlayCalculatorClick();
 
-        if (_isSolved || _isFailedOut || _enteredCode.Length == 0)
+        if (_isSolved || _enteredCode.Length == 0)
         {
             return;
         }
@@ -184,16 +243,9 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
     private void SubmitCodeInternal()
     {
-        if (_isFailedOut)
-        {
-            return;
-        }
-
+        if (_returningToStory) return;
         if (_isSolved)
         {
-            ShowReceipt();
-            ShowSolvedBanner();
-            SlideCalculatorDown();
             return;
         }
 
@@ -205,7 +257,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         if (_enteredCode.Length < maxCodeLength)
         {
-            SetText(statusText, "Введите полный код.");
+            SetStatus(MiniGameAssistUi.Localized("Введите все цифры кода.", "Enter all code digits.", "Gib alle Ziffern des Codes ein."));
             return;
         }
 
@@ -213,13 +265,74 @@ public class CalculatorClueMiniGame : MonoBehaviour
         RefreshCalculatorDisplay();
         _wrongAttempts++;
 
-        if (_wrongAttempts >= Mathf.Max(1, maxWrongAttempts))
+        _hintLevel = Mathf.Max(_hintLevel, _wrongAttempts >= Mathf.Max(1, maxWrongAttempts) ? 3 : Mathf.Min(2, _wrongAttempts));
+        SetStatus(MiniGameAssistUi.Localized("Пока не подошло. Попытки не ограничены. ", "No match yet. You can keep trying. ", "Noch nicht richtig. Du kannst weiter versuchen. ") + GetHintMessage());
+    }
+
+    public void RequestHint()
+    {
+        if (_isSolved)
         {
-            FailOutWithoutReward();
             return;
         }
+        _hintLevel = Mathf.Min(3, _hintLevel + 1);
+        SetStatus(GetHintMessage());
+    }
 
-        SetText(statusText, "Неверный код. Попробуйте ещё раз.");
+    private string GetHintMessage()
+    {
+        if (_hintLevel >= 3)
+        {
+            return MiniGameAssistUi.Localized("Подсказка: введите ", "Hint: enter ", "Hinweis: gib ") + correctCode + ".";
+        }
+        if (_hintLevel == 2)
+        {
+            return MiniGameAssistUi.Localized("Посмотрите дату на табличке. Сначала день, затем месяц, без года.", "Read the plaque's date. Day first, then month, without the year.", "Lies das Datum auf dem Schild. Zuerst Tag, dann Monat, ohne Jahr.");
+        }
+        if (_hintLevel == 1 && correctCode.Length == 4)
+        {
+            return MiniGameAssistUi.Localized("Формат ДДММ: например, 3 февраля — 0302. Нужна дата основания лавки.", "Use DDMM: for example, February 3 is 0302. Find the shop's founding date.", "Format TTMM: z. B. ist der 3. Februar 0302. Gesucht ist das Gründungsdatum des Ladens.");
+        }
+        return GameLocalization.T("Введите день и месяц основания лавки.");
+    }
+
+    private void SetStatus(string message)
+    {
+        _statusMessage = message;
+        SetText(statusText, message);
+        RefreshAssistance();
+    }
+
+    private void RefreshAssistance()
+    {
+        if (_assistUi == null)
+        {
+            return;
+        }
+        bool calculatorOpen = calculatorUiRoot != null && calculatorUiRoot.activeInHierarchy;
+        string message;
+        if (_isSolved)
+        {
+            message = MiniGameAssistUi.Localized("Улика сохранена в журнале. Нажмите на чек или «Продолжить».", "Clue saved to your journal. Tap the receipt or Continue.", "Der Hinweis ist im Journal gespeichert. Tippe auf den Beleg oder Weiter.");
+        }
+        else if (calculatorOpen)
+        {
+            message = string.IsNullOrWhiteSpace(_statusMessage) ? GetHintMessage() : _statusMessage;
+        }
+        else
+        {
+            message = MiniGameAssistUi.Localized("Нажмите на калькулятор. Изучите табличку и разгадайте код — время не ограничено.", "Tap the calculator. Read the plaque and solve the code — there is no time limit.", "Tippe auf den Taschenrechner. Lies das Schild und löse den Code — ohne Zeitlimit.");
+            if (_hintLevel > 0)
+            {
+                message = GetHintMessage();
+            }
+        }
+        _assistUi.SetMessage(message);
+        MiniGameAssistUi.SetAction(_hintButton, MiniGameAssistUi.Localized("Подсказка", "Hint", "Hinweis"), !_isSolved);
+        MiniGameAssistUi.SetAction(_continueButton, _isSolved
+            ? MiniGameAssistUi.Localized("Продолжить", "Continue", "Weiter")
+            : MiniGameAssistUi.Localized("Вернуться в сюжет", "Return to story", "Zur Geschichte"));
+        _assistUi.BringToFront();
     }
 
     private void PlayCalculatorClick()
@@ -253,22 +366,25 @@ public class CalculatorClueMiniGame : MonoBehaviour
         SetText(receiptText, string.Empty);
         SetText(receiptStatusText, string.Empty);
         SetText(sceneHintText, string.Empty);
+        _statusMessage = string.Empty;
         SetText(statusText, string.Empty);
+        RefreshAssistance();
     }
 
     public void ReturnToStory()
     {
+        if (_returningToStory || (_isSolved && _revealCoroutine != null))
+        {
+            return;
+        }
+        _returningToStory = true;
+        GameSaveSystem.PrepareStoryReturn();
         string targetScene = GameSaveSystem.GetSavedSceneName(returnSceneName);
         SceneTransitionFader.LoadScene(targetScene);
     }
 
     private void OnSolved()
     {
-        if (_isFailedOut)
-        {
-            return;
-        }
-
         _isSolved = true;
         GameSaveSystem.SetScopedInt(GameSaveSystem.CalculatorMiniGameSolvedKey, 1, saveImmediately: false);
         _rewardGrantedThisRun = AddStarFavorRewardOnce();
@@ -289,17 +405,6 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
             _autoReturnCoroutine = StartCoroutine(AutoReturnCoroutine());
         }
-    }
-
-    private void FailOutWithoutReward()
-    {
-        _isFailedOut = true;
-        _enteredCode = string.Empty;
-        RefreshCalculatorDisplay();
-        SetText(statusText, string.Empty);
-        GameSaveSystem.SetContinueLabel("scene2_room");
-        GameSaveSystem.ClearLoadFromSaveFlag();
-        ReturnToStory();
     }
 
     private bool AddStarFavorRewardOnce()
@@ -385,7 +490,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
             return;
         }
 
-        calculatorDisplayText.text = string.IsNullOrEmpty(_enteredCode) ? "----" : _enteredCode;
+        calculatorDisplayText.text = _enteredCode.PadRight(maxCodeLength, '_');
     }
 
     private void SetText(TMP_Text target, string value)
@@ -405,11 +510,18 @@ public class CalculatorClueMiniGame : MonoBehaviour
         }
 
         ApplyReceiptLocalization();
+        _statusMessage = GetHintMessage();
+        SetText(statusText, _statusMessage);
+        RefreshAssistance();
     }
 
     private IEnumerator AutoReturnCoroutine()
     {
-        yield return new WaitForSeconds(Mathf.Max(0f, autoReturnDelay));
+        yield return new WaitForSecondsRealtime(Mathf.Max(0f, autoReturnDelay));
+        while (_revealCoroutine != null)
+        {
+            yield return null;
+        }
         ReturnToStory();
     }
 
@@ -705,7 +817,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
         }
 
         yield return AnimateSolvedBanner(0f, 1f, 0.92f, 1f, solvedBannerFadeInDuration);
-        yield return new WaitForSeconds(Mathf.Max(0f, solvedBannerHoldDuration));
+        yield return new WaitForSecondsRealtime(Mathf.Max(0f, solvedBannerHoldDuration));
         yield return AnimateSolvedBanner(1f, 0f, 1f, 0.96f, solvedBannerFadeOutDuration);
 
         _solvedBannerRoot.SetActive(false);
@@ -725,7 +837,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         while (elapsed < duration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
             t = 1f - Mathf.Pow(1f - t, 3f);
 
@@ -778,7 +890,7 @@ public class CalculatorClueMiniGame : MonoBehaviour
 
         while (elapsed < duration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             float t = Mathf.Clamp01(elapsed / duration);
             t = 1f - Mathf.Pow(1f - t, 3f);
             _calculatorUiRect.anchoredPosition = Vector2.LerpUnclamped(startPosition, targetPosition, t);

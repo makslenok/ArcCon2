@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -47,6 +47,12 @@ public class PhoneInterfaceController : MonoBehaviour
 
     private bool _tarotOpenedFromScan;
     private bool _isScanning;
+    private bool _scanCompleted;
+    private GameObject _journalControls;
+    private RectTransform _journalSafeArea;
+    private RectTransform _journalShortcutRect;
+    private Button _journalButton;
+    private TMP_Text _journalButtonLabel;
     private Coroutine _scanCoroutine;
     private RectTransform _scanOverlayRoot;
     private RectTransform _scanEffectRoot;
@@ -104,6 +110,7 @@ public class PhoneInterfaceController : MonoBehaviour
         GameLocalization.LanguageChanged += HandleLanguageChanged;
         GameLocalization.ApplyToScene();
         OpenCameraScanApp();
+        EnsureJournalButton();
     }
 
     private void OnRectTransformDimensionsChange()
@@ -113,6 +120,7 @@ public class PhoneInterfaceController : MonoBehaviour
 
     private void LateUpdate()
     {
+        UpdateJournalButtonLayout();
         if (cameraScanScreen != null && cameraScanScreen.activeInHierarchy)
         {
             ApplyCameraScanAutoLayout();
@@ -122,11 +130,14 @@ public class PhoneInterfaceController : MonoBehaviour
     private void OnDestroy()
     {
         GameLocalization.LanguageChanged -= HandleLanguageChanged;
+        if (_journalControls != null) Destroy(_journalControls);
+        InvestigationJournal.Close();
     }
 
     public void OpenCalculatorApp()
     {
         OpenCameraScanApp();
+        EnsureJournalButton();
     }
 
     public void OpenTarotApp()
@@ -138,6 +149,7 @@ public class PhoneInterfaceController : MonoBehaviour
 
     public void OpenCameraScanApp()
     {
+        _scanCompleted = false;
         PrepareCameraScanScreen();
         ApplyPreparedScanBackground();
         ApplyCameraScanAutoLayout();
@@ -189,8 +201,64 @@ public class PhoneInterfaceController : MonoBehaviour
 
     public void ReturnToStory()
     {
+        GameSaveSystem.PrepareStoryReturn(useContinueLabel: _scanCompleted);
+        InvestigationJournal.Close();
         string storyScene = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
         SceneTransitionFader.LoadScene(storyScene);
+    }
+
+    public void OpenInvestigationJournal()
+    {
+        if (!_isScanning) InvestigationJournal.Open(transform);
+    }
+
+    private void EnsureJournalButton()
+    {
+        if (_journalControls != null) return;
+        _journalControls = new GameObject("PhoneJournalShortcut", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+        Canvas canvas = _journalControls.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 11000;
+        CanvasScaler scaler = _journalControls.GetComponent<CanvasScaler>();
+        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+        scaler.referenceResolution = new Vector2(1080f, 1920f);
+        scaler.matchWidthOrHeight = 0.5f;
+        GameObject safe = new GameObject("SafeArea", typeof(RectTransform), typeof(SafeAreaFitter));
+        safe.transform.SetParent(_journalControls.transform, false);
+        _journalSafeArea = safe.GetComponent<RectTransform>();
+        _journalSafeArea.offsetMin = Vector2.zero;
+        _journalSafeArea.offsetMax = Vector2.zero;
+        safe.GetComponent<SafeAreaFitter>().Apply();
+        GameObject buttonObject = new GameObject("Journal", typeof(RectTransform), typeof(Image), typeof(Button));
+        buttonObject.transform.SetParent(_journalSafeArea, false);
+        _journalShortcutRect = buttonObject.GetComponent<RectTransform>();
+        _journalShortcutRect.anchorMin = _journalShortcutRect.anchorMax = Vector2.one;
+        _journalShortcutRect.pivot = Vector2.one;
+        Image image = buttonObject.GetComponent<Image>();
+        image.color = new Color(0.04f, 0.08f, 0.14f, 0.94f);
+        image.raycastTarget = true;
+        _journalButton = buttonObject.GetComponent<Button>();
+        _journalButton.targetGraphic = image;
+        _journalButton.onClick.AddListener(OpenInvestigationJournal);
+        _journalButtonLabel = CreateText("Label", _journalShortcutRect, Vector2.zero, Vector2.one, 38f, TextAlignmentOptions.Center);
+        _journalButtonLabel.text = GameOverlayUI.Localize("Улики", "Clues", "Hinweise");
+        _journalButtonLabel.richText = false;
+        _journalButtonLabel.enableAutoSizing = true;
+        if (cameraHintText != null && cameraHintText.font != null) _journalButtonLabel.font = cameraHintText.font;
+        Canvas.ForceUpdateCanvases();
+        UpdateJournalButtonLayout();
+    }
+
+    private void UpdateJournalButtonLayout()
+    {
+        if (_journalSafeArea == null || _journalShortcutRect == null) return;
+        float unit = Mathf.Max(0.5f, Mathf.Min(_journalSafeArea.rect.width, _journalSafeArea.rect.height) / 720f);
+        _journalShortcutRect.sizeDelta = new Vector2(172f, 64f) * unit;
+        _journalShortcutRect.anchoredPosition = new Vector2(-18f, -18f) * unit;
+        _journalButtonLabel.fontSize = 25f * unit * ReadingPreferences.TextScale;
+        _journalButtonLabel.fontSizeMin = 20f * unit;
+        _journalButtonLabel.fontSizeMax = _journalButtonLabel.fontSize;
+        _journalButton.interactable = !_isScanning;
     }
 
     public void RunPreparedScan()
@@ -495,6 +563,10 @@ public class PhoneInterfaceController : MonoBehaviour
     private void HandleLanguageChanged()
     {
         GameLocalization.ApplyToScene();
+        if (_journalButtonLabel != null)
+        {
+            _journalButtonLabel.text = GameOverlayUI.Localize("Улики", "Clues", "Hinweise");
+        }
         if (_scanStatusText != null && _scanStatusText.gameObject.activeSelf)
         {
             _scanStatusText.text = GameLocalization.T(_isScanning ? ScanStatusAnalyzing : string.Empty);
@@ -543,6 +615,9 @@ public class PhoneInterfaceController : MonoBehaviour
 
         ApplyScannedBackground();
         ApplyPreparedScanResult();
+        _scanCompleted = true;
+        InvestigationJournal.DiscoverClue("alice_link");
+        InvestigationJournal.SetObjective("meet_alice");
         SetCameraHint("Сканирование завершено.");
         SetScanEffectsVisible(false);
         ShowResultPanel();

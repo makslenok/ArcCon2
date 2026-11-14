@@ -35,8 +35,17 @@ public partial class ScriptReader
             return false;
         }
 
-        _StoryScript.state.LoadJson(storyStateJson);
-        return true;
+        try
+        {
+            _StoryScript.state.LoadJson(storyStateJson);
+            return true;
+        }
+        catch (System.Exception exception)
+        {
+            UnityEngine.Debug.LogError($"Не удалось восстановить сохранение Ink: {exception.Message}");
+            _inkHadRuntimeError = true;
+            return false;
+        }
     }
 
     private void SaveCurrentGameState()
@@ -50,28 +59,33 @@ public partial class ScriptReader
         SaveVisualState();
         SavePhoneButtonState();
         SaveDialogueState();
+        SaveReadingHistory();
         GameSaveSystem.SaveStoryState(_StoryScript.state.ToJson(), SceneManager.GetActiveScene().name);
     }
 
     private void SaveVisualState()
     {
-        GameSaveSystem.SaveVisualState(_currentCharacterName, _currentBackgroundName);
+        GameSaveSystem.SaveVisualState(_currentCharacterName, _currentBackgroundName,
+            displayedCharacterName: _displayedCharacterName, characterDimmed: _isCharacterDimmed);
     }
 
     private void RestoreVisualStateFromSave()
     {
         GameSaveSystem.LoadVisualState(out string savedCharacter, out string savedBackground);
+        GameSaveSystem.LoadCharacterPresentation(out string displayedCharacter, out bool dimmed);
         if (!string.IsNullOrEmpty(savedBackground))
         {
             ChangeBackground(savedBackground);
         }
 
-        ChangeCharacter(savedCharacter);
+        RestoreCharacterPresentation(savedCharacter, displayedCharacter, dimmed);
     }
 
     private void SavePhoneButtonState()
     {
-        bool isVisible = openPhoneButton != null && openPhoneButton.gameObject.activeSelf;
+        bool isVisible = _isPaused && hidePhoneButtonWhilePaused
+            ? _phoneButtonWasActive
+            : openPhoneButton != null && openPhoneButton.gameObject.activeSelf;
         GameSaveSystem.SavePhoneState(isVisible, _phoneReturnLabel ?? defaultPhoneReturnLabel);
     }
 
@@ -104,6 +118,8 @@ public partial class ScriptReader
         string localizedText = GameLocalization.T(savedDialogueText);
         _currentTypingText = localizedText;
         dialogueBox.text = localizedText;
+        dialogueBox.maxVisibleCharacters = int.MaxValue;
+        ResetAutoAdvanceDelay();
         RefreshDialogueWindowSize(localizedText, true);
         return true;
     }

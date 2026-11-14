@@ -53,6 +53,41 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
     private Slider _draggedSlider;
     private Button _mainMenuSettingsButton;
     private bool _mainMenuMode;
+    private bool _settingsSelected;
+    private Rect _availableArea;
+    private RectTransform _panelOutline;
+    private RectTransform _tabsRoot;
+    private RectTransform _gameContent;
+    private RectTransform _statGrid;
+    private RectTransform _actionsRoot;
+    private RectTransform _settingsReadingButton;
+    private RectTransform _mainMenuCloseButton;
+    private RectTransform _continueButton;
+    private RectTransform _saveButton;
+    private RectTransform _loadButton;
+    private RectTransform _mainMenuButton;
+    private TMP_Text _gameTabLabel;
+    private TMP_Text _settingsTabLabel;
+    private TMP_Text _statsHeading;
+    private TMP_Text _saveLabel;
+    private TMP_Text _loadLabel;
+    private TMP_Text _settingsReadingLabel;
+    private TMP_Text _mainMenuCloseLabel;
+    private readonly RectTransform[] _statCards = new RectTransform[4];
+    private readonly TMP_Text[] _statNames = new TMP_Text[4];
+    private readonly TMP_Text[] _statValues = new TMP_Text[4];
+    private readonly TMP_Text[] _statHints = new TMP_Text[4];
+    private readonly RectTransform[] _tools = new RectTransform[4];
+    private readonly TMP_Text[] _toolLabels = new TMP_Text[4];
+    private readonly TMP_Text[] _toolHints = new TMP_Text[4];
+
+    private static readonly Color Gold = new Color(0.94f, 0.77f, 0.46f, 1f);
+    private static readonly Color MutedText = new Color(0.7f, 0.69f, 0.82f, 1f);
+    private static readonly Color Surface = new Color(0.105f, 0.10f, 0.21f, 0.98f);
+    private static readonly Color Violet = new Color(0.30f, 0.16f, 0.44f, 1f);
+
+    public bool IsGameTabSelected => !_settingsSelected;
+    public bool IsMainMenuSettingsOpen => _mainMenuMode && _menuRoot != null && _menuRoot.gameObject.activeInHierarchy;
 
     public void Initialize(ScriptReader reader)
     {
@@ -118,6 +153,13 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         }
 
         Apply();
+        if (_mainMenuMode && _menuRoot != null && _menuRoot.gameObject.activeInHierarchy &&
+            Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        {
+            CloseMainMenuSettings();
+            return;
+        }
+
         if (HandleOutsidePointerClose())
         {
             return;
@@ -128,57 +170,191 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
     private void EnsureBuilt()
     {
-        if (_root == null)
-        {
-            _root = transform as RectTransform;
-        }
-
-        if (_root == null || _menuRoot != null)
-        {
-            return;
-        }
+        if (_root == null) _root = transform as RectTransform;
+        if (_root == null || _menuRoot != null) return;
 
         GameObject menuObject = new GameObject(UnifiedRootName, typeof(RectTransform), typeof(Image));
         _menuRoot = menuObject.GetComponent<RectTransform>();
         _menuRoot.SetParent(_root, false);
         StretchToParent(_menuRoot);
         Image blocker = menuObject.GetComponent<Image>();
-        blocker.color = new Color(0f, 0f, 0f, 0.01f);
+        blocker.color = new Color(0.025f, 0.018f, 0.05f, 0.65f);
         blocker.raycastTarget = true;
 
-        _panel = CreateImage("PausePanel", _menuRoot, new Color(0.42f, 0.06f, 0.55f, 0.62f)).rectTransform;
-        Image titlePlate = CreateImage("PauseTitlePlate", _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
+        _panelOutline = CreateImage("PanelOutline", _menuRoot, new Color(0.54f, 0.39f, 0.24f, 0.88f)).rectTransform;
+        _panelOutline.GetComponent<Image>().raycastTarget = false;
+        _panel = CreateImage("PausePanel", _menuRoot, new Color(0.068f, 0.05f, 0.13f, 0.985f)).rectTransform;
+        Image titlePlate = CreateImage("PauseTitlePlate", _menuRoot, new Color(0.13f, 0.075f, 0.23f, 1f));
+        titlePlate.raycastTarget = false;
         _titleText = CreateLabel(_mainMenuMode ? TextSettings : TextPause, titlePlate.rectTransform, TextAlignmentOptions.Center, true);
+        _titleText.color = Gold;
 
-        int rowOffset = _mainMenuMode ? 0 : 1;
-        _rows = new RectTransform[_mainMenuMode ? 3 : 5];
-        if (!_mainMenuMode)
+        _rows = new RectTransform[3];
+        _rows[0] = CreateSliderRow("SoundRow", TextSound, out _soundSlider, OnSoundChanged, out _soundLabel);
+        _rows[1] = CreateSliderRow("MusicRow", TextMusic, out _musicSlider, OnMusicChanged, out _musicLabel);
+        _rows[2] = CreateLanguageRow();
+        if (_mainMenuMode)
         {
-            _rows[0] = CreateButtonRow("ContinueRow", TextContinue, ContinueGame, out _continueLabel);
+            _mainMenuCloseButton = CreateButtonRow("SettingsCloseButton", "", CloseMainMenuSettings, out _mainMenuCloseLabel);
+        }
+        else
+        {
+            BuildGameContent();
+            _tabsRoot = CreateRect("PauseTabs", _menuRoot);
+            CreateTab("GameTabButton", _tabsRoot, ShowGameTab, out _gameTabLabel);
+            CreateTab("SettingsTabButton", _tabsRoot, ShowSettingsTab, out _settingsTabLabel);
+            _settingsReadingButton = CreateButtonRow("SettingsReadingButton", "", () => _reader.OpenReadingSettingsFromPause(), out _settingsReadingLabel);
+        }
+        UpdateLocalizedLabels();
+        ApplySelectedTab();
+    }
+
+    private void BuildGameContent()
+    {
+        _gameContent = CreateRect("GameContent", _menuRoot);
+        _statGrid = CreateRect("StatCards", _gameContent);
+        _statsHeading = CreateLabel("", _gameContent, TextAlignmentOptions.MidlineLeft, false);
+        _statsHeading.name = "StatsHeading";
+        _statsHeading.color = MutedText;
+        Color[] accents =
+        {
+            new Color(0.81f, 0.58f, 0.78f, 1f), new Color(0.49f, 0.70f, 0.83f, 1f),
+            new Color(0.89f, 0.57f, 0.45f, 1f), Gold
+        };
+        for (int i = 0; i < 4; i++)
+        {
+            _statCards[i] = CreateImage("StatCard" + i, _statGrid, Surface).rectTransform;
+            _statCards[i].GetComponent<Image>().raycastTarget = false;
+            RectTransform accent = CreateImage("Accent", _statCards[i], accents[i]).rectTransform;
+            accent.GetComponent<Image>().raycastTarget = false;
+            _statNames[i] = CreateLabel("", _statCards[i], TextAlignmentOptions.MidlineLeft, false);
+            _statNames[i].name = "StatName" + i;
+            _statValues[i] = CreateLabel("0", _statCards[i], TextAlignmentOptions.Center, false);
+            _statValues[i].name = "StatValue" + i;
+            _statValues[i].color = accents[i];
+            _statValues[i].fontStyle = FontStyles.Bold;
+            _statHints[i] = CreateLabel("", _statCards[i], TextAlignmentOptions.MidlineLeft, false);
+            _statHints[i].name = "StatHint" + i;
+            _statHints[i].color = MutedText;
         }
 
-        _rows[rowOffset] = CreateSliderRow("SoundRow", TextSound, out _soundSlider, OnSoundChanged, out _soundLabel);
-        _rows[rowOffset + 1] = CreateSliderRow("MusicRow", TextMusic, out _musicSlider, OnMusicChanged, out _musicLabel);
-        _rows[rowOffset + 2] = CreateLanguageRow();
-        if (!_mainMenuMode)
+        _actionsRoot = CreateRect("GameActions", _gameContent);
+        _continueButton = CreateButtonRow("ContinueRow", TextContinue, ContinueGame, out _continueLabel);
+        _continueButton.SetParent(_actionsRoot, false);
+        _continueButton.GetComponent<Image>().color = Violet;
+        _continueLabel.color = Gold;
+        _continueLabel.fontStyle = FontStyles.Bold;
+        UnityEngine.Events.UnityAction[] actions =
         {
-            _rows[4] = CreateButtonRow("MainMenuRow", TextMainMenu, GoToMainMenu, out _mainMenuLabel);
+            () => _reader.OpenJournalFromPause(), () => _reader.OpenHistoryFromPause(),
+            () => { _reader.ToggleAutoReadingFromPause(); RefreshGameState(); }, () => _reader.OpenReadingSettingsFromPause()
+        };
+        string[] names = { "JournalButton", "HistoryButton", "AutoButton", "ReadingButton" };
+        for (int i = 0; i < 4; i++)
+        {
+            _tools[i] = CreateButtonRow(names[i], "", actions[i], out _toolLabels[i]);
+            _tools[i].SetParent(_actionsRoot, false);
+            _toolHints[i] = CreateLabel("", _tools[i], TextAlignmentOptions.MidlineLeft, false);
+            _toolHints[i].name = "ActionHint";
+            _toolHints[i].color = MutedText;
+        }
+        _saveButton = CreateButtonRow("SaveButton", "", () => _reader.OpenSaveMenu(), out _saveLabel);
+        _loadButton = CreateButtonRow("LoadButton", "", () => _reader.OpenLoadMenu(), out _loadLabel);
+        _mainMenuButton = CreateButtonRow("MainMenuRow", TextMainMenu, GoToMainMenu, out _mainMenuLabel);
+        _saveButton.SetParent(_actionsRoot, false);
+        _loadButton.SetParent(_actionsRoot, false);
+        _mainMenuButton.SetParent(_actionsRoot, false);
+        _mainMenuButton.GetComponent<Image>().color = new Color(0.12f, 0.085f, 0.18f, 1f);
+        RefreshGameState();
+    }
+
+    private void CreateTab(string name, Transform parent, UnityEngine.Events.UnityAction action, out TMP_Text label)
+    {
+        RectTransform tab = CreateImage(name, parent, Surface).rectTransform;
+        Button button = tab.gameObject.AddComponent<Button>();
+        button.targetGraphic = tab.GetComponent<Image>();
+        button.onClick.AddListener(action);
+        StyleButton(button);
+        label = CreateLabel("", tab, TextAlignmentOptions.Center, false);
+        RectTransform indicator = CreateImage("ActiveIndicator", tab, Gold).rectTransform;
+        indicator.GetComponent<Image>().raycastTarget = false;
+    }
+
+    public void ShowGameTab()
+    {
+        _settingsSelected = false;
+        ApplySelectedTab();
+        RefreshGameState();
+        Apply();
+    }
+
+    public void ShowSettingsTab()
+    {
+        _settingsSelected = true;
+        ApplySelectedTab();
+        Apply();
+    }
+
+    private void ApplySelectedTab()
+    {
+        if (_gameContent != null) _gameContent.gameObject.SetActive(!_settingsSelected);
+        if (_rows != null)
+            foreach (RectTransform row in _rows) if (row != null) row.gameObject.SetActive(_mainMenuMode || _settingsSelected);
+        if (_settingsReadingButton != null) _settingsReadingButton.gameObject.SetActive(_settingsSelected);
+        if (_languageDropdownPanel != null) _languageDropdownPanel.gameObject.SetActive(false);
+        if (_gameTabLabel != null) StyleTab(_gameTabLabel, !_settingsSelected);
+        if (_settingsTabLabel != null) StyleTab(_settingsTabLabel, _settingsSelected);
+        _draggedSlider = null;
+    }
+
+    private static void StyleTab(TMP_Text label, bool selected)
+    {
+        label.color = selected ? Gold : MutedText;
+        label.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
+        label.transform.parent.GetComponent<Image>().color = selected ? Violet : Surface;
+        label.transform.parent.Find("ActiveIndicator").gameObject.SetActive(selected);
+    }
+
+    public void RefreshGameState()
+    {
+        if (_reader == null || _mainMenuMode) return;
+        int[] values = _reader.GetPauseStatValues();
+        for (int i = 0; i < 4; i++)
+            if (_statValues[i] != null) _statValues[i].text = values != null && values.Length > i ? values[i].ToString() : "0";
+        if (_toolLabels[2] != null)
+        {
+            _toolLabels[2].text = _reader.AutoReadingEnabled
+                ? L("Авто: вкл", "Auto: on", "Auto: an") : L("Авто: выкл", "Auto: off", "Auto: aus");
+            _toolLabels[2].color = _reader.AutoReadingEnabled ? Gold : Color.white;
         }
     }
 
+    private static string L(string ru, string en, string de) => GameOverlayUI.Localize(ru, en, de);
+
+    private static void StyleButton(Button button)
+    {
+        ColorBlock colors = button.colors;
+        colors.normalColor = Color.white;
+        colors.highlightedColor = new Color(1.15f, 1.1f, 1.15f, 1f);
+        colors.pressedColor = new Color(0.77f, 0.68f, 0.9f, 1f);
+        colors.selectedColor = colors.highlightedColor;
+        colors.fadeDuration = 0.1f;
+        button.colors = colors;
+    }
     private RectTransform CreateButtonRow(string name, string label, UnityEngine.Events.UnityAction action, out TMP_Text labelText)
     {
-        Image image = CreateImage(name, _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
+        Image image = CreateImage(name, _menuRoot, Surface);
         Button button = image.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
         button.onClick.AddListener(action);
+        StyleButton(button);
         labelText = CreateLabel(label, image.rectTransform, TextAlignmentOptions.MidlineLeft, false);
         return image.rectTransform;
     }
 
     private RectTransform CreateSliderRow(string name, string label, out Slider slider, UnityEngine.Events.UnityAction<float> action, out TMP_Text labelText)
     {
-        Image image = CreateImage(name, _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
+        Image image = CreateImage(name, _menuRoot, Surface);
         image.raycastTarget = false;
         labelText = CreateLabel(label, image.rectTransform, TextAlignmentOptions.MidlineLeft, false);
 
@@ -191,9 +367,9 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
         Image track = CreateImage("Track", sliderRect, new Color(0.14f, 0.11f, 0.27f, 0.88f));
         RectTransform fillArea = CreateRect("FillArea", sliderRect);
-        Image fill = CreateImage("Fill", fillArea, new Color(0.78f, 0.52f, 0.86f, 0.92f));
+        Image fill = CreateImage("Fill", fillArea, new Color(0.84f, 0.66f, 0.40f, 0.95f));
         RectTransform handleArea = CreateRect("HandleSlideArea", sliderRect);
-        Image handle = CreateImage("Handle", handleArea, new Color(0.95f, 0.86f, 1f, 1f));
+        Image handle = CreateImage("Handle", handleArea, Gold);
         ConfigureSliderFill(fill.rectTransform);
         ConfigureSliderHandleImage(handle);
         track.raycastTarget = false;
@@ -215,7 +391,7 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
     private RectTransform CreateLanguageRow()
     {
-        Image image = CreateImage("LanguageRow", _menuRoot, new Color(0.05f, 0.06f, 0.34f, 0.82f));
+        Image image = CreateImage("LanguageRow", _menuRoot, Surface);
         Button button = image.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
         button.onClick.AddListener(ToggleLanguageDropdown);
@@ -260,39 +436,222 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
     public void Apply()
     {
-        if (_menuRoot == null || !_menuRoot.gameObject.activeInHierarchy)
+        if (_menuRoot == null || !_menuRoot.gameObject.activeInHierarchy) return;
+        _availableArea = GetAvailableArea();
+        float unit = Mathf.Max(0.5f, Mathf.Min(_availableArea.width, _availableArea.height) / 720f);
+        bool wide = !_mainMenuMode && _availableArea.width >= _availableArea.height * 0.96f;
+        float panelWidth = Mathf.Min(_availableArea.width * 0.94f, (wide ? 1180f : 640f) * unit);
+        float panelHeight = Mathf.Min(_availableArea.height * 0.92f, (_mainMenuMode ? 520f : wide ? 650f : 980f) * unit);
+        Vector2 center = _availableArea.center;
+        float padding = 20f * unit;
+        float titleHeight = 62f * unit;
+        float tabHeight = 52f * unit;
+        float gap = 14f * unit;
+        float bodyWidth = panelWidth - padding * 2f;
+
+        Place(_panelOutline, new Vector2(panelWidth + 4f * unit, panelHeight + 4f * unit), center);
+        Place(_panel, new Vector2(panelWidth, panelHeight), center);
+        RectTransform plate = _titleText.transform.parent as RectTransform;
+        Place(plate, new Vector2(bodyWidth, titleHeight), center + new Vector2(0f, panelHeight * 0.5f - padding - titleHeight * 0.5f));
+        StretchToParent(_titleText.rectTransform);
+        ConfigureMenuText(_titleText, 42f * unit, 28f * unit, false);
+        _titleText.font = ResolveTitleFont(_titleText.font);
+
+        float bodyTop = panelHeight * 0.5f - padding - titleHeight - gap;
+        float bodyBottom = -panelHeight * 0.5f + padding;
+        if (_tabsRoot != null)
         {
-            return;
+            Place(_tabsRoot, new Vector2(bodyWidth, tabHeight), center + new Vector2(0f, bodyTop - tabHeight * 0.5f));
+            LayoutTab(_gameTabLabel, bodyWidth, tabHeight, unit, true);
+            LayoutTab(_settingsTabLabel, bodyWidth, tabHeight, unit, false);
+            bodyTop -= tabHeight + gap;
         }
-
-        Vector2 rootSize = GetRootSize();
-        float panelWidth = Mathf.Clamp(rootSize.x * 0.94f, 380f, 900f);
-        float panelHeight = Mathf.Clamp(rootSize.y * 0.9f, 440f, 900f);
-        float titleHeight = Mathf.Clamp(panelHeight * 0.14f, 58f, 104f);
-        float titleWidth = Mathf.Clamp(panelWidth * 0.52f, 220f, 420f);
-        float rowWidth = panelWidth * 0.94f;
-        int rowCount = _rows != null ? _rows.Length : 0;
-        float verticalPadding = Mathf.Clamp(panelHeight * 0.045f, 18f, 34f);
-        float rowGap = Mathf.Clamp(panelHeight * 0.018f, 6f, 14f);
-        float rowsHeight = panelHeight - titleHeight - verticalPadding * 2f - Mathf.Max(0, rowCount - 1) * rowGap;
-        float rowHeight = Mathf.Clamp(rowsHeight / Mathf.Max(1, rowCount), 60f, 128f);
-
-        Place(_panel, new Vector2(panelWidth, panelHeight), Vector2.zero);
-        RectTransform titlePlate = _titleText.transform.parent as RectTransform;
-        Place(titlePlate, new Vector2(titleWidth, titleHeight), new Vector2(0f, panelHeight * 0.5f));
-        Place(_titleText.rectTransform, titlePlate.rect.size, Vector2.zero);
-        ConfigureText(_titleText, titleHeight, true);
-
-        float totalRowsHeight = rowCount * rowHeight + Mathf.Max(0, rowCount - 1) * rowGap;
-        float startY = totalRowsHeight * 0.5f - rowHeight * 0.5f - titleHeight * 0.2f;
-        for (int i = 0; i < rowCount; i++)
+        float bodyHeight = Mathf.Max(1f, bodyTop - bodyBottom);
+        Vector2 bodyCenter = center + new Vector2(0f, (bodyTop + bodyBottom) * 0.5f);
+        if (_gameContent != null)
         {
-            RectTransform row = _rows[i];
-            Place(row, new Vector2(rowWidth, rowHeight), new Vector2(0f, startY - i * (rowHeight + rowGap)));
-            LayoutRow(row, rowHeight);
+            Place(_gameContent, new Vector2(bodyWidth, bodyHeight), bodyCenter);
+            LayoutGameContent(bodyWidth, bodyHeight, unit, wide);
+        }
+        LayoutSettings(bodyWidth, bodyHeight, bodyCenter, unit);
+        if (_mainMenuCloseButton != null)
+        {
+            float closeHeight = 58f * unit;
+            Place(_mainMenuCloseButton, new Vector2(bodyWidth, closeHeight), center + new Vector2(0f, bodyBottom + closeHeight * 0.5f));
+            LayoutActionLabel(_mainMenuCloseLabel, closeHeight, unit, false);
         }
     }
 
+    private Rect GetAvailableArea()
+    {
+        Rect area = _menuRoot.rect;
+        Canvas canvas = _menuRoot.GetComponentInParent<Canvas>();
+        RectTransform canvasRect = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
+        if (canvasRect == null) return area;
+        Rect safe = Screen.safeArea;
+        float screenWidth = Mathf.Max(1, Screen.width);
+        float screenHeight = Mathf.Max(1, Screen.height);
+        Rect canvasArea = canvasRect.rect;
+        Vector3 safeMin = canvasRect.TransformPoint(new Vector2(
+            canvasArea.xMin + canvasArea.width * (safe.xMin / screenWidth),
+            canvasArea.yMin + canvasArea.height * (safe.yMin / screenHeight)));
+        Vector3 safeMax = canvasRect.TransformPoint(new Vector2(
+            canvasArea.xMin + canvasArea.width * (safe.xMax / screenWidth),
+            canvasArea.yMin + canvasArea.height * (safe.yMax / screenHeight)));
+        Vector3 min = _menuRoot.InverseTransformPoint(safeMin);
+        Vector3 max = _menuRoot.InverseTransformPoint(safeMax);
+        float left = Mathf.Max(area.xMin, Mathf.Min(min.x, max.x));
+        float right = Mathf.Min(area.xMax, Mathf.Max(min.x, max.x));
+        float bottom = Mathf.Max(area.yMin, Mathf.Min(min.y, max.y));
+        float top = Mathf.Min(area.yMax, Mathf.Max(min.y, max.y));
+        if (right > left + 1f && top > bottom + 1f) area = Rect.MinMaxRect(left, bottom, right, top);
+        return area;
+    }
+    private void LayoutTab(TMP_Text label, float width, float height, float unit, bool left)
+    {
+        float halfWidth = (width - 10f * unit) * 0.5f;
+        RectTransform rect = label.transform.parent as RectTransform;
+        Place(rect, new Vector2(halfWidth, height), new Vector2((left ? -1f : 1f) * (width - halfWidth) * 0.5f, 0f));
+        StretchToParent(label.rectTransform);
+        ConfigureMenuText(label, 28f * unit, 20f * unit, false);
+        RectTransform indicator = rect.Find("ActiveIndicator") as RectTransform;
+        Place(indicator, new Vector2(halfWidth * 0.55f, 3f * unit), new Vector2(0f, -height * 0.5f + 5f * unit));
+    }
+
+    private void LayoutGameContent(float width, float height, float unit, bool wide)
+    {
+        float textGrowth = Mathf.Max(1f, ReadingPreferences.TextScale);
+        float gap = 12f;
+        float statHeight = 118f * textGrowth;
+        float toolHeight = 78f * textGrowth;
+        float actionHeight = 62f * textGrowth;
+        float headingHeight = 28f * textGrowth;
+        float actionsHeight = actionHeight * 3f + toolHeight * 2f + gap * 4f;
+        float statsHeight = statHeight * 2f + gap;
+        float desiredHeight = wide ? Mathf.Max(actionsHeight, statsHeight + headingHeight + gap) :
+            headingHeight + gap + statsHeight + 18f + actionsHeight;
+        float fitUnit = Mathf.Min(unit, height / desiredHeight);
+        gap *= fitUnit;
+        statHeight *= fitUnit;
+        toolHeight *= fitUnit;
+        actionHeight *= fitUnit;
+        headingHeight *= fitUnit;
+        actionsHeight = actionHeight * 3f + toolHeight * 2f + gap * 4f;
+        statsHeight = statHeight * 2f + gap;
+
+        float actionsWidth = wide ? width * 0.52f : width;
+        float statsWidth = wide ? width * 0.44f : width;
+        Vector2 statsPosition;
+        Vector2 actionsPosition;
+        Vector2 headingPosition;
+        if (wide)
+        {
+            float statsX = -width * 0.5f + statsWidth * 0.5f;
+            float actionsX = width * 0.5f - actionsWidth * 0.5f;
+            statsPosition = new Vector2(statsX, -headingHeight * 0.5f - gap * 0.5f);
+            headingPosition = new Vector2(statsX, statsHeight * 0.5f + gap * 0.5f);
+            actionsPosition = new Vector2(actionsX, 0f);
+        }
+        else
+        {
+            float total = headingHeight + gap + statsHeight + 18f * fitUnit + actionsHeight;
+            float top = total * 0.5f;
+            headingPosition = new Vector2(0f, top - headingHeight * 0.5f);
+            statsPosition = new Vector2(0f, top - headingHeight - gap - statsHeight * 0.5f);
+            actionsPosition = new Vector2(0f, -total * 0.5f + actionsHeight * 0.5f);
+        }
+        Place(_statsHeading.rectTransform, new Vector2(statsWidth, headingHeight), headingPosition);
+        ConfigureMenuText(_statsHeading, 22f * fitUnit, 17f * fitUnit, false);
+        Place(_statGrid, new Vector2(statsWidth, statsHeight), statsPosition);
+        LayoutStatCards(statsWidth, statHeight, gap, fitUnit);
+        Place(_actionsRoot, new Vector2(actionsWidth, actionsHeight), actionsPosition);
+
+        float y = actionsHeight * 0.5f;
+        Place(_continueButton, new Vector2(actionsWidth, actionHeight), new Vector2(0f, y - actionHeight * 0.5f));
+        LayoutActionLabel(_continueLabel, actionHeight, fitUnit, true);
+        y -= actionHeight + gap;
+        float halfWidth = (actionsWidth - gap) * 0.5f;
+        for (int i = 0; i < 4; i++)
+        {
+            int row = i / 2;
+            float x = (i % 2 == 0 ? -1f : 1f) * (halfWidth + gap) * 0.5f;
+            Place(_tools[i], new Vector2(halfWidth, toolHeight), new Vector2(x, y - row * (toolHeight + gap) - toolHeight * 0.5f));
+            Place(_toolLabels[i].rectTransform, new Vector2(halfWidth - 28f * fitUnit, toolHeight * 0.42f), new Vector2(0f, toolHeight * 0.18f));
+            ConfigureMenuText(_toolLabels[i], 27f * fitUnit, 20f * fitUnit, true);
+            Place(_toolHints[i].rectTransform, new Vector2(halfWidth - 28f * fitUnit, toolHeight * 0.44f), new Vector2(0f, -toolHeight * 0.23f));
+            ConfigureMenuText(_toolHints[i], 16.5f * fitUnit, 13f * fitUnit, true);
+        }
+        y -= toolHeight * 2f + gap * 2f;
+        Place(_saveButton, new Vector2(halfWidth, actionHeight), new Vector2(-(halfWidth + gap) * 0.5f, y - actionHeight * 0.5f));
+        Place(_loadButton, new Vector2(halfWidth, actionHeight), new Vector2((halfWidth + gap) * 0.5f, y - actionHeight * 0.5f));
+        LayoutActionLabel(_saveLabel, actionHeight, fitUnit, false);
+        LayoutActionLabel(_loadLabel, actionHeight, fitUnit, false);
+        y -= actionHeight + gap;
+        Place(_mainMenuButton, new Vector2(actionsWidth, actionHeight), new Vector2(0f, y - actionHeight * 0.5f));
+        LayoutActionLabel(_mainMenuLabel, actionHeight, fitUnit, false);
+    }
+
+    private void LayoutStatCards(float width, float height, float gap, float unit)
+    {
+        float cardWidth = (width - gap) * 0.5f;
+        for (int i = 0; i < 4; i++)
+        {
+            float x = (i % 2 == 0 ? -1f : 1f) * (cardWidth + gap) * 0.5f;
+            float y = (i / 2 == 0 ? 1f : -1f) * (height + gap) * 0.5f;
+            Place(_statCards[i], new Vector2(cardWidth, height), new Vector2(x, y));
+            RectTransform accent = _statCards[i].Find("Accent") as RectTransform;
+            Place(accent, new Vector2(3f * unit, height * 0.65f), new Vector2(-cardWidth * 0.5f + 8f * unit, 0f));
+            float titleWidth = cardWidth * 0.7f - 24f * unit;
+            Place(_statNames[i].rectTransform, new Vector2(titleWidth, height * 0.35f), new Vector2(-cardWidth * 0.5f + 19f * unit + titleWidth * 0.5f, height * 0.23f));
+            ConfigureMenuText(_statNames[i], 25f * unit, 17f * unit, true);
+            Place(_statValues[i].rectTransform, new Vector2(cardWidth * 0.27f, height * 0.65f), new Vector2(cardWidth * 0.32f, height * 0.12f));
+            ConfigureMenuText(_statValues[i], 48f * unit, 30f * unit, false);
+            Place(_statHints[i].rectTransform, new Vector2(cardWidth - 38f * unit, height * 0.36f), new Vector2(0f, -height * 0.27f));
+            ConfigureMenuText(_statHints[i], 17f * unit, 13f * unit, true);
+        }
+    }
+
+    private void LayoutSettings(float width, float height, Vector2 center, float unit)
+    {
+        int count = _mainMenuMode ? 3 : 4;
+        float gap = 14f * unit;
+        float rowHeight = 84f * unit * Mathf.Max(1f, ReadingPreferences.TextScale);
+        float closeSpace = _mainMenuMode ? 76f * unit : 0f;
+        rowHeight = Mathf.Min(rowHeight, (height - closeSpace - gap * (count - 1)) / count);
+        float rowWidth = Mathf.Min(width, 730f * unit);
+        float total = rowHeight * count + gap * (count - 1);
+        float top = total * 0.5f + (_mainMenuMode ? closeSpace * 0.5f : 0f);
+        for (int i = 0; i < 3; i++)
+        {
+            Place(_rows[i], new Vector2(rowWidth, rowHeight), center + new Vector2(0f, top - i * (rowHeight + gap) - rowHeight * 0.5f));
+            LayoutRow(_rows[i], rowHeight);
+        }
+        if (_settingsReadingButton != null)
+        {
+            Place(_settingsReadingButton, new Vector2(rowWidth, rowHeight), center + new Vector2(0f, top - 3f * (rowHeight + gap) - rowHeight * 0.5f));
+            LayoutActionLabel(_settingsReadingLabel, rowHeight, unit, false);
+        }
+    }
+
+    private static void LayoutActionLabel(TMP_Text label, float height, float unit, bool primary)
+    {
+        StretchToParent(label.rectTransform);
+        label.rectTransform.offsetMin = new Vector2(18f * unit, 6f * unit);
+        label.rectTransform.offsetMax = new Vector2(-18f * unit, -6f * unit);
+        label.alignment = TextAlignmentOptions.Center;
+        ConfigureMenuText(label, (primary ? 30f : 27f) * unit, 19f * unit, true);
+    }
+
+    private static void ConfigureMenuText(TMP_Text label, float size, float minimum, bool wrap)
+    {
+        if (label == null) return;
+        label.enableAutoSizing = true;
+        label.fontSizeMin = minimum;
+        label.fontSizeMax = Mathf.Max(minimum, size * ReadingPreferences.TextScale);
+        label.textWrappingMode = wrap ? TextWrappingModes.Normal : TextWrappingModes.NoWrap;
+        label.overflowMode = TextOverflowModes.Ellipsis;
+        label.margin = Vector4.zero;
+    }
     private void LayoutRow(RectTransform row, float rowHeight)
     {
         Slider slider = row.GetComponentInChildren<Slider>(true);
@@ -367,17 +726,15 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
             return;
         }
 
-        Vector3[] corners = new Vector3[4];
-        row.GetWorldCorners(corners);
-        Vector3 rowBottomCenterWorld = (corners[0] + corners[3]) * 0.5f;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(
-            _menuRoot,
-            RectTransformUtility.WorldToScreenPoint(null, rowBottomCenterWorld),
-            null,
-            out Vector2 rowBottomCenter);
-
+        Vector3 rowBottomWorld = row.TransformPoint(new Vector2(0f, row.rect.yMin));
+        Vector3 rowBottomLocal = _menuRoot.InverseTransformPoint(rowBottomWorld);
+        Vector2 rowBottomCenter = new Vector2(rowBottomLocal.x, rowBottomLocal.y);
         Vector2 panelSize = new Vector2(row.rect.width * 0.52f, rowHeight * 2.72f);
-        Place(_languageDropdownPanel, panelSize, new Vector2(rowBottomCenter.x + row.rect.width * 0.15f, rowBottomCenter.y - panelSize.y * 0.5f - 6f));
+        float dropdownY = rowBottomCenter.y - panelSize.y * 0.5f - 6f;
+        if (dropdownY - panelSize.y * 0.5f < _availableArea.yMin + 12f)
+            dropdownY = rowBottomCenter.y + rowHeight + panelSize.y * 0.5f + 6f;
+        dropdownY = Mathf.Clamp(dropdownY, _availableArea.yMin + panelSize.y * 0.5f + 8f, _availableArea.yMax - panelSize.y * 0.5f - 8f);
+        Place(_languageDropdownPanel, panelSize, new Vector2(rowBottomCenter.x + row.rect.width * 0.15f, dropdownY));
         _languageDropdownPanel.SetAsLastSibling();
         for (int i = 0; i < _languageDropdownPanel.childCount; i++)
         {
@@ -729,29 +1086,47 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         SetLabelText(_musicLabel, TextMusic);
         SetLabelText(_languageLabel, TextLanguage);
         SetLabelText(_mainMenuLabel, TextMainMenu);
-        if (_russianOptionLabel != null)
-        {
-            _russianOptionLabel.text = TextRussian;
-        }
-
-        if (_englishOptionLabel != null)
-        {
-            _englishOptionLabel.text = "English";
-        }
-
-        if (_germanOptionLabel != null)
-        {
-            _germanOptionLabel.text = "Deutsch";
-        }
-
+        if (_russianOptionLabel != null) _russianOptionLabel.text = TextRussian;
+        if (_englishOptionLabel != null) _englishOptionLabel.text = "English";
+        if (_germanOptionLabel != null) _germanOptionLabel.text = "Deutsch";
         if (_languageValue != null)
+            _languageValue.text = GameLocalization.IsGerman ? "Deutsch" : GameLocalization.IsEnglish ? "English" : TextRussian;
+        if (_mainMenuCloseLabel != null) _mainMenuCloseLabel.text = L("Закрыть", "Close", "Schließen");
+        if (_gameTabLabel != null) _gameTabLabel.text = L("Игра", "Game", "Spiel");
+        if (_settingsTabLabel != null) _settingsTabLabel.text = L("Настройки", "Settings", "Einstellungen");
+        if (_statsHeading != null) _statsHeading.text = L("Характер Марка", "Mark's approach", "Marks Vorgehen");
+        if (_saveLabel != null) _saveLabel.text = L("Сохранить", "Save", "Speichern");
+        if (_loadLabel != null) _loadLabel.text = L("Загрузить", "Load", "Laden");
+        if (_settingsReadingLabel != null) _settingsReadingLabel.text = L("Настройки чтения", "Reading settings", "Leseeinstellungen");
+        string[] names =
         {
-            _languageValue.text = GameLocalization.IsGerman
-                ? "Deutsch"
-                : GameLocalization.IsEnglish ? "English" : TextRussian;
+            L("Эмпатия", "Empathy", "Empathie"), L("Рациональность", "Rationality", "Rationalität"),
+            L("Агрессия", "Aggression", "Aggression"), L("Звёзды", "Stars", "Sterne")
+        };
+        string[] hints =
+        {
+            L("Понимать людей", "Understand people", "Menschen verstehen"),
+            L("Проверять факты", "Verify the facts", "Fakten überprüfen"),
+            L("Напор и решимость", "Drive and resolve", "Entschlossen handeln"),
+            L("Благосклонность арканов", "Favor of the arcana", "Gunst der Arkana")
+        };
+        string[] toolNames = { L("Журнал", "Journal", "Journal"), L("История", "History", "Verlauf"), "", L("Чтение", "Reading", "Lesen") };
+        string[] toolHints =
+        {
+            L("Цель и улики", "Leads and objectives", "Ziele und Hinweise"),
+            L("Прочитанные реплики", "Read dialogue", "Gelesene Dialoge"),
+            L("Пауза на каждом выборе", "Waits at each choice", "Wartet bei jeder Auswahl"),
+            L("Скорость и размер", "Speed and text size", "Tempo und Textgröße")
+        };
+        for (int i = 0; i < 4; i++)
+        {
+            if (_statNames[i] != null) _statNames[i].text = names[i];
+            if (_statHints[i] != null) _statHints[i].text = hints[i];
+            if (_toolLabels[i] != null && i != 2) _toolLabels[i].text = toolNames[i];
+            if (_toolHints[i] != null) _toolHints[i].text = toolHints[i];
         }
+        RefreshGameState();
     }
-
     private void ConfigureMainMenuSettingsButton()
     {
         if (!_mainMenuMode || _root == null)
@@ -779,6 +1154,13 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         _mainMenuSettingsButton.onClick.AddListener(OpenMainMenuSettings);
     }
 
+    public void ShowMainMenuSettings()
+    {
+        if (!_mainMenuMode) return;
+        transform.SetAsLastSibling();
+        OpenMainMenuSettings();
+    }
+
     private void OpenMainMenuSettings()
     {
         EnsureBuilt();
@@ -790,6 +1172,8 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         }
 
         Apply();
+        if (_mainMenuCloseButton != null)
+            UnityEngine.EventSystems.EventSystem.current?.SetSelectedGameObject(_mainMenuCloseButton.gameObject);
     }
 
     private void CloseMainMenuSettings()
@@ -860,7 +1244,9 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
         obj.transform.SetParent(parent, false);
         TextMeshProUGUI label = obj.AddComponent<TextMeshProUGUI>();
         label.text = text;
-        label.color = Color.white;
+        label.color = new Color(0.93f, 0.92f, 0.97f, 1f);
+        label.raycastTarget = false;
+        label.richText = false;
         label.alignment = alignment;
         label.enableAutoSizing = true;
         label.textWrappingMode = TextWrappingModes.NoWrap;
@@ -996,11 +1382,13 @@ public class ResponsiveSettingsMenuLayout : MonoBehaviour
 
         label.enableAutoSizing = true;
         label.fontSizeMin = title ? 20f : 10f;
-        label.fontSizeMax = Mathf.Max(label.fontSizeMin, height * (title ? 0.72f : 0.42f));
+        label.fontSizeMax = Mathf.Max(label.fontSizeMin, height * (title ? 0.72f : 0.37f) * ReadingPreferences.TextScale);
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.overflowMode = TextOverflowModes.Ellipsis;
         label.margin = Vector4.zero;
     }
+
+    public static Sprite GetPanelBackgroundSprite() => GetRoundedSprite();
 
     private static Sprite GetRoundedSprite()
     {

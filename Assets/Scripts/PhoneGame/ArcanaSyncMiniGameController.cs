@@ -50,6 +50,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     [Header("Timer")]
     [SerializeField] private float roundDurationSeconds = 45f;
     [SerializeField] private bool useTimer = true;
+    [SerializeField] private bool pauseTimerWhileInspecting = true;
     [SerializeField] private Image timerSecondTensImage;
     [SerializeField] private Image timerSecondOnesImage;
     [SerializeField] private List<Sprite> timerDigitSprites = new List<Sprite>(10);
@@ -99,6 +100,15 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private TMP_Text _endOverlayText;
     private GameObject _inspectCardCaptionRoot;
     private TMP_Text _inspectCardCaptionText;
+    private MiniGameAssistUi _assistUi;
+    private Button _hintButton;
+    private Button _timerModeButton;
+    private readonly Dictionary<string, int> _mistakesByCard = new Dictionary<string, int>(StringComparer.Ordinal);
+    private bool _timerEnabledThisRound;
+    private bool _hasFocus = true;
+    private bool _applicationPaused;
+    private bool _returningToStory;
+    private string _currentHint = string.Empty;
 
     private void Awake()
     {
@@ -127,11 +137,18 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     {
         StopEndOverlayCoroutine();
         StopAutoReturnCoroutine();
+        _assistUi?.Destroy();
     }
 
     private void Start()
     {
         GameLocalization.ApplyToScene();
+        _assistUi = MiniGameAssistUi.Create(this, hintText != null ? hintText : cardInspectDescriptionText);
+        if (_assistUi != null)
+        {
+            _hintButton = _assistUi.AddAction(RequestHint);
+            _timerModeButton = _assistUi.AddAction(ToggleTimerMode);
+        }
         if (autoStartOnAwake)
         {
             StartNewRound();
@@ -147,20 +164,37 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private void HandleLanguageChanged()
     {
         GameLocalization.ApplyToScene();
+        if (_roundActive)
+        {
+            if (_selectedCard != null)
+            {
+                _mistakesByCard.TryGetValue(_selectedCard.cardId, out int level);
+                _currentHint = level > 0 ? GetCardHint(_selectedCard, level) : "Выберите карту, затем объект.";
+            }
+            else
+            {
+                _currentHint = "Выберите карту, затем объект.";
+            }
+        }
         if (_selectedCard != null && cardInspectPanel != null && cardInspectPanel.activeSelf)
         {
             ShowInspect(_selectedCard);
         }
+        RefreshAssistance();
     }
 
     public void StartNewRound()
     {
+        if (_returningToStory) return;
         StopAutoReturnCoroutine();
         StopEndOverlayCoroutine();
 
         _matchedCards.Clear();
+        _mistakesByCard.Clear();
         _selectedCard = null;
+        HideInspect();
         _timeLeftSeconds = Mathf.Max(1f, roundDurationSeconds);
+        _timerEnabledThisRound = useTimer && ReadingPreferences.TimedMiniGames;
         _roundActive = ValidateSetup();
         ResetCardAndObjectVisuals();
 
@@ -196,11 +230,27 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         SetHint("Выберите карту, затем объект.");
         UpdateTimerVisual();
         RefreshSelectionVisual();
+        RefreshAssistance();
     }
 
     private void Update()
     {
-        if (!_roundActive || !useTimer)
+        if (_returningToStory) return;
+        _assistUi?.RefreshLayout();
+        if (MiniGameAssistUi.IsEscapePressed())
+        {
+            HideInspect();
+        }
+        if (_roundActive && MiniGameAssistUi.IsHintPressed())
+        {
+            RequestHint();
+        }
+        if (_roundActive && _timerEnabledThisRound != (useTimer && ReadingPreferences.TimedMiniGames))
+        {
+            SetTimerEnabled(ReadingPreferences.TimedMiniGames);
+        }
+        if (!_roundActive || !_timerEnabledThisRound || !_hasFocus || _applicationPaused ||
+            (pauseTimerWhileInspecting && cardInspectPanel != null && cardInspectPanel.activeInHierarchy))
         {
             return;
         }
@@ -210,13 +260,89 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
         if (_timeLeftSeconds <= 0f)
         {
-            FinishRound(false);
+            SetTimerEnabled(false);
+            SetHint(MiniGameAssistUi.Localized(
+                "Время вышло. Собранные пары сохранены — продолжайте без таймера.",
+                "Time is up. Your pairs are kept — continue without a timer.",
+                "Die Zeit ist abgelaufen. Deine Paare bleiben erhalten — spiele ohne Zeitlimit weiter."));
+        }
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        _hasFocus = hasFocus;
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        _applicationPaused = paused;
+    }
+
+    public void ToggleTimerMode()
+    {
+        if (!_roundActive || !useTimer)
+        {
+            return;
+        }
+        SetTimerEnabled(!_timerEnabledThisRound);
+    }
+
+    private void SetTimerEnabled(bool enabled)
+    {
+        _timerEnabledThisRound = enabled && useTimer;
+        ReadingPreferences.TimedMiniGames = _timerEnabledThisRound;
+        if (_timerEnabledThisRound && _timeLeftSeconds <= 0f)
+        {
+            _timeLeftSeconds = Mathf.Max(1f, roundDurationSeconds);
+        }
+        UpdateTimerVisual();
+        RefreshAssistance();
+    }
+
+    public void RequestHint()
+    {
+        if (!_roundActive)
+        {
+            return;
+        }
+        if (_selectedCard == null)
+        {
+            SetHint(MiniGameAssistUi.Localized(
+                "Нажмите карту и прочитайте её описание. Затем закройте карту и выберите предмет в комнате.",
+                "Select a card and read its description. Then close it and choose an object in the room.",
+                "Wähle eine Karte und lies ihre Beschreibung. Schließe sie danach und wähle einen Gegenstand im Zimmer."));
+            return;
+        }
+        _mistakesByCard.TryGetValue(_selectedCard.cardId, out int level);
+        _mistakesByCard[_selectedCard.cardId] = level + 1;
+        SetHint(GetCardHint(_selectedCard, level + 1));
+    }
+
+    private string GetCardHint(CardSlot card, int level)
+    {
+        if (level < 2 && !string.IsNullOrWhiteSpace(card.description))
+        {
+            return GameLocalization.T(card.description);
+        }
+        switch (card.cardId)
+        {
+            case "FOOL":
+                return MiniGameAssistUi.Localized("Шут: ищите игрушку на полу.", "The Fool: look for the toy on the floor.", "Der Narr: suche das Spielzeug auf dem Boden.");
+            case "HERMIT":
+                return MiniGameAssistUi.Localized("Отшельник: выберите тетрадь с записями.", "The Hermit: choose the notebook.", "Der Eremit: wähle das Notizbuch.");
+            case "CHARIOT":
+                return MiniGameAssistUi.Localized("Колесница: выберите старый телефон на столе.", "The Chariot: choose the old phone on the desk.", "Der Wagen: wähle das alte Telefon auf dem Tisch.");
+            default:
+                return GameLocalization.T(card.description);
         }
     }
 
     public void ReturnToStory()
     {
+        if (_returningToStory) return;
+        _returningToStory = true;
         PrepareForSceneExit();
+        GameSaveSystem.PrepareStoryReturn();
         string sceneName = GameSaveSystem.GetSavedSceneName(fallbackStorySceneName);
         SceneTransitionFader.LoadScene(sceneName);
     }
@@ -278,11 +404,13 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     private bool ValidateSetup()
     {
-        if (cardSlots == null || cardSlots.Count < 3 || scanObjects == null || scanObjects.Count < 3)
+        if (cardSlots == null || cardSlots.Count != 3 || scanObjects == null || scanObjects.Count != 3)
         {
             return false;
         }
 
+        var cardIds = new HashSet<string>(StringComparer.Ordinal);
+        var objectIds = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < 3; i++)
         {
             CardSlot card = cardSlots[i];
@@ -295,8 +423,18 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
             {
                 return false;
             }
+            if (!cardIds.Add(card.cardId) || !objectIds.Add(obj.objectId) || !_fixedMatchByCard.ContainsKey(card.cardId))
+            {
+                return false;
+            }
         }
-
+        foreach (string cardId in cardIds)
+        {
+            if (!objectIds.Contains(_fixedMatchByCard[cardId]))
+            {
+                return false;
+            }
+        }
         return true;
     }
 
@@ -325,8 +463,13 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     private void OnObjectClicked(int index)
     {
-        if (!_roundActive || _selectedCard == null || index < 0 || index >= scanObjects.Count)
+        if (!_roundActive || index < 0 || index >= scanObjects.Count)
         {
+            return;
+        }
+        if (_selectedCard == null)
+        {
+            SetHint(MiniGameAssistUi.Localized("Сначала выберите одну из карт.", "Choose a card first.", "Wähle zuerst eine Karte."));
             return;
         }
 
@@ -345,11 +488,14 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         bool isCorrect = string.Equals(targetObjectId, obj.objectId, StringComparison.Ordinal);
         if (!isCorrect)
         {
-            SetHint("Неверно. Попробуйте другой объект.");
+            _mistakesByCard.TryGetValue(_selectedCard.cardId, out int mistakes);
+            _mistakesByCard[_selectedCard.cardId] = mistakes + 1;
+            SetHint(MiniGameAssistUi.Localized("Пока не совпало. ", "No match yet. ", "Noch kein Treffer. ") + GetCardHint(_selectedCard, mistakes + 1));
             return;
         }
 
         CardSlot matchedCard = _selectedCard;
+        HideInspect();
         StartCoroutine(HandleCorrectMatchCoroutine(matchedCard, obj));
         _matchedCards.Add(matchedCard.cardId);
         HideMatchedObject(obj);
@@ -499,6 +645,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         }
 
         cardInspectPanel.SetActive(true);
+        RefreshAssistance();
     }
 
     private void UpdateInspectCardCaption(string displayName)
@@ -573,6 +720,7 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         {
             cardInspectPanel.SetActive(false);
         }
+        RefreshAssistance();
     }
 
     private void UpdateProgress()
@@ -582,10 +730,33 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     private void SetHint(string value)
     {
+        _currentHint = value;
         if (hintText != null)
         {
             hintText.text = GameLocalization.T(value);
         }
+        RefreshAssistance();
+    }
+
+    private void RefreshAssistance()
+    {
+        if (_assistUi == null)
+        {
+            return;
+        }
+        bool inspecting = cardInspectPanel != null && cardInspectPanel.activeInHierarchy;
+        string status = MiniGameAssistUi.Localized("Пары", "Pairs", "Paare") + $": {_matchedCards.Count}/3";
+        if (_roundActive)
+        {
+            status += _timerEnabledThisRound
+                ? MiniGameAssistUi.Localized(inspecting && pauseTimerWhileInspecting ? " · Таймер на паузе" : " · Таймер включён", inspecting && pauseTimerWhileInspecting ? " · Timer paused" : " · Timer on", inspecting && pauseTimerWhileInspecting ? " · Timer pausiert" : " · Timer aktiv")
+                : MiniGameAssistUi.Localized(" · Без таймера", " · No timer", " · Ohne Zeitlimit");
+        }
+        _assistUi.SetMessage(status + "\n" + GameLocalization.T(_currentHint));
+        MiniGameAssistUi.SetAction(_hintButton, MiniGameAssistUi.Localized("Подсказка", "Hint", "Hinweis"), _roundActive);
+        MiniGameAssistUi.SetAction(_timerModeButton, _timerEnabledThisRound
+            ? MiniGameAssistUi.Localized("Без таймера", "No timer", "Ohne Zeitlimit")
+            : MiniGameAssistUi.Localized("Включить таймер", "Enable timer", "Timer aktivieren"), _roundActive && useTimer);
     }
 
     private void SetProgress(string value)
@@ -606,7 +777,15 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
 
     private void UpdateTimerVisual()
     {
-        if (!useTimer)
+        if (timerSecondTensImage != null)
+        {
+            timerSecondTensImage.enabled = _timerEnabledThisRound;
+        }
+        if (timerSecondOnesImage != null)
+        {
+            timerSecondOnesImage.enabled = _timerEnabledThisRound;
+        }
+        if (!_timerEnabledThisRound)
         {
             return;
         }
@@ -853,6 +1032,10 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
     private Canvas ResolveOverlayCanvas()
     {
         Canvas canvas = GetComponentInParent<Canvas>();
+        if (canvas == null && resultText != null)
+        {
+            canvas = resultText.GetComponentInParent<Canvas>();
+        }
         if (canvas != null)
         {
             return canvas;
@@ -861,7 +1044,8 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         for (int i = 0; i < canvases.Length; i++)
         {
-            if (canvases[i] != null && canvases[i].renderMode != RenderMode.WorldSpace)
+            if (canvases[i] != null && canvases[i].gameObject.scene == gameObject.scene &&
+                canvases[i].isRootCanvas && canvases[i].renderMode != RenderMode.WorldSpace)
             {
                 return canvases[i];
             }
@@ -910,4 +1094,253 @@ public class ArcanaSyncMiniGameController : MonoBehaviour
         _autoReturnCoroutine = null;
         ReturnToStory();
     }
+}
+
+/// <summary>
+/// Small runtime help panel for legacy scenes whose hint fields were never wired.
+/// Uses the scene's existing font and canvas; no prefabs or resource assets are required.
+/// </summary>
+internal sealed class MiniGameAssistUi
+{
+    private readonly GameObject _root;
+    private readonly TMP_Text _message;
+    private readonly List<Button> _actions = new List<Button>();
+    private readonly TMP_FontAsset _font;
+    private Rect _lastSafeArea;
+    private Vector2 _lastScreenSize;
+    private float _lastTextScale = -1f;
+
+    private MiniGameAssistUi(GameObject root, TMP_Text message, TMP_FontAsset font)
+    {
+        _root = root;
+        _message = message;
+        _font = font;
+    }
+
+    public static MiniGameAssistUi Create(MonoBehaviour owner, TMP_Text template = null)
+    {
+        Canvas canvas = owner.GetComponentInParent<Canvas>();
+        if (canvas == null && template != null)
+        {
+            canvas = template.GetComponentInParent<Canvas>();
+        }
+        if (canvas == null)
+        {
+            foreach (Canvas candidate in UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (candidate != null && candidate.gameObject.scene == owner.gameObject.scene &&
+                    candidate.isRootCanvas && candidate.renderMode != RenderMode.WorldSpace)
+                {
+                    canvas = candidate;
+                    break;
+                }
+            }
+        }
+        if (canvas == null)
+        {
+            return null;
+        }
+        if (template == null)
+        {
+            template = canvas.GetComponentInChildren<TMP_Text>(true);
+        }
+        TMP_FontAsset font = template != null ? template.font : TMP_Settings.defaultFontAsset;
+        GameObject root = new GameObject("MiniGameHelp", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        root.transform.SetParent(canvas.transform, false);
+        RectTransform rect = root.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.025f, 0.855f);
+        rect.anchorMax = new Vector2(0.975f, 0.99f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        Image background = root.GetComponent<Image>();
+        background.color = new Color(0.045f, 0.035f, 0.075f, 0.94f);
+        background.raycastTarget = false;
+
+        TMP_Text message = CreateText(rect, "Instructions", font);
+        RectTransform messageRect = message.rectTransform;
+        messageRect.anchorMin = new Vector2(0.025f, 0.42f);
+        messageRect.anchorMax = new Vector2(0.975f, 0.96f);
+        messageRect.offsetMin = Vector2.zero;
+        messageRect.offsetMax = Vector2.zero;
+        message.alignment = TextAlignmentOptions.Center;
+        var panel = new MiniGameAssistUi(root, message, font);
+        panel.RefreshLayout();
+        return panel;
+    }
+
+    public Button AddAction(UnityEngine.Events.UnityAction action)
+    {
+        GameObject buttonRoot = new GameObject("HelpAction", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+        buttonRoot.transform.SetParent(_root.transform, false);
+        Image background = buttonRoot.GetComponent<Image>();
+        background.color = new Color(0.19f, 0.14f, 0.27f, 1f);
+        Button button = buttonRoot.GetComponent<Button>();
+        button.targetGraphic = background;
+        button.onClick.AddListener(action);
+        TMP_Text label = CreateText(buttonRoot.GetComponent<RectTransform>(), "Label", _font);
+        label.alignment = TextAlignmentOptions.Center;
+        label.rectTransform.anchorMin = Vector2.zero;
+        label.rectTransform.anchorMax = Vector2.one;
+        label.rectTransform.offsetMin = new Vector2(8f, 0f);
+        label.rectTransform.offsetMax = new Vector2(-8f, 0f);
+        _actions.Add(button);
+        for (int i = 0; i < _actions.Count; i++)
+        {
+            RectTransform rect = _actions[i].transform as RectTransform;
+            float width = 0.95f / _actions.Count;
+            rect.anchorMin = new Vector2(0.025f + i * width + 0.005f, 0.055f);
+            rect.anchorMax = new Vector2(0.025f + (i + 1) * width - 0.005f, 0.38f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+        }
+        _lastTextScale = -1f;
+        RefreshLayout();
+        return button;
+    }
+
+    public void RefreshLayout()
+    {
+        if (_root == null || Screen.width <= 0 || Screen.height <= 0)
+        {
+            return;
+        }
+        Rect safeArea = Screen.safeArea;
+        Vector2 screenSize = new Vector2(Screen.width, Screen.height);
+        float textScale = ReadingPreferences.TextScale;
+        if (_lastSafeArea == safeArea && _lastScreenSize == screenSize && Mathf.Approximately(_lastTextScale, textScale))
+        {
+            return;
+        }
+        _lastSafeArea = safeArea;
+        _lastScreenSize = screenSize;
+        _lastTextScale = textScale;
+        float left = safeArea.xMin / screenSize.x;
+        float bottom = safeArea.yMin / screenSize.y;
+        float width = safeArea.width / screenSize.x;
+        float height = safeArea.height / screenSize.y;
+        float panelHeight = Mathf.Clamp(0.135f * textScale, 0.115f, 0.185f);
+        RectTransform rect = _root.transform as RectTransform;
+        rect.anchorMin = new Vector2(left + width * 0.025f, bottom + height * (0.99f - panelHeight));
+        rect.anchorMax = new Vector2(left + width * 0.975f, bottom + height * 0.99f);
+        foreach (TMP_Text text in _root.GetComponentsInChildren<TMP_Text>(true))
+        {
+            text.fontSizeMin = 14f * textScale;
+            text.fontSizeMax = 32f * textScale;
+        }
+    }
+
+    private static TMP_Text CreateText(RectTransform parent, string name, TMP_FontAsset font)
+    {
+        GameObject textRoot = new GameObject(name, typeof(RectTransform));
+        textRoot.transform.SetParent(parent, false);
+        TMP_Text text = textRoot.AddComponent<TextMeshProUGUI>();
+        if (font != null)
+        {
+            text.font = font;
+        }
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 14f;
+        text.fontSizeMax = 32f;
+        text.color = new Color(0.98f, 0.92f, 0.79f, 1f);
+        text.raycastTarget = false;
+        return text;
+    }
+
+    public void SetMessage(string message)
+    {
+        if (_message != null)
+        {
+            _message.text = message;
+        }
+    }
+
+    public void BringToFront()
+    {
+        if (_root != null)
+        {
+            _root.transform.SetAsLastSibling();
+        }
+    }
+
+    public void Destroy()
+    {
+        if (_root != null)
+        {
+            UnityEngine.Object.Destroy(_root);
+        }
+    }
+
+    public static void SetAction(Button button, string label, bool interactable = true)
+    {
+        if (button == null)
+        {
+            return;
+        }
+        button.interactable = interactable;
+        TMP_Text text = button.GetComponentInChildren<TMP_Text>(true);
+        if (text != null)
+        {
+            text.text = label;
+        }
+    }
+
+    public static string Localized(string russian, string english, string german)
+    {
+        return GameLocalization.IsEnglish ? english : GameLocalization.IsGerman ? german : russian;
+    }
+
+    public static int ReadDigit()
+    {
+#if ENABLE_INPUT_SYSTEM
+        var keyboard = UnityEngine.InputSystem.Keyboard.current;
+        if (keyboard == null)
+        {
+            return -1;
+        }
+        for (int i = 0; i < 10; i++)
+        {
+            if (keyboard[DigitKeys[i]].wasPressedThisFrame || keyboard[NumpadKeys[i]].wasPressedThisFrame)
+            {
+                return i;
+            }
+        }
+#else
+        for (int i = 0; i < 10; i++)
+        {
+            if (Input.GetKeyDown((KeyCode)((int)KeyCode.Alpha0 + i)) || Input.GetKeyDown((KeyCode)((int)KeyCode.Keypad0 + i)))
+            {
+                return i;
+            }
+        }
+#endif
+        return -1;
+    }
+
+#if ENABLE_INPUT_SYSTEM
+    private static readonly UnityEngine.InputSystem.Key[] DigitKeys =
+    {
+        UnityEngine.InputSystem.Key.Digit0, UnityEngine.InputSystem.Key.Digit1, UnityEngine.InputSystem.Key.Digit2,
+        UnityEngine.InputSystem.Key.Digit3, UnityEngine.InputSystem.Key.Digit4, UnityEngine.InputSystem.Key.Digit5,
+        UnityEngine.InputSystem.Key.Digit6, UnityEngine.InputSystem.Key.Digit7, UnityEngine.InputSystem.Key.Digit8,
+        UnityEngine.InputSystem.Key.Digit9
+    };
+    private static readonly UnityEngine.InputSystem.Key[] NumpadKeys =
+    {
+        UnityEngine.InputSystem.Key.Numpad0, UnityEngine.InputSystem.Key.Numpad1, UnityEngine.InputSystem.Key.Numpad2,
+        UnityEngine.InputSystem.Key.Numpad3, UnityEngine.InputSystem.Key.Numpad4, UnityEngine.InputSystem.Key.Numpad5,
+        UnityEngine.InputSystem.Key.Numpad6, UnityEngine.InputSystem.Key.Numpad7, UnityEngine.InputSystem.Key.Numpad8,
+        UnityEngine.InputSystem.Key.Numpad9
+    };
+    public static bool IsEscapePressed() => UnityEngine.InputSystem.Keyboard.current?.escapeKey.wasPressedThisFrame == true;
+    public static bool IsHintPressed() => UnityEngine.InputSystem.Keyboard.current?.hKey.wasPressedThisFrame == true;
+    public static bool IsBackspacePressed() => UnityEngine.InputSystem.Keyboard.current?.backspaceKey.wasPressedThisFrame == true;
+    public static bool IsClearPressed() => UnityEngine.InputSystem.Keyboard.current?.deleteKey.wasPressedThisFrame == true;
+    public static bool IsSubmitPressed() => UnityEngine.InputSystem.Keyboard.current?.enterKey.wasPressedThisFrame == true || UnityEngine.InputSystem.Keyboard.current?.numpadEnterKey.wasPressedThisFrame == true;
+#else
+    public static bool IsEscapePressed() => Input.GetKeyDown(KeyCode.Escape);
+    public static bool IsHintPressed() => Input.GetKeyDown(KeyCode.H);
+    public static bool IsBackspacePressed() => Input.GetKeyDown(KeyCode.Backspace);
+    public static bool IsClearPressed() => Input.GetKeyDown(KeyCode.Delete);
+    public static bool IsSubmitPressed() => Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+#endif
 }
